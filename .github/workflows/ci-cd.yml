@@ -1,0 +1,140 @@
+name: CI and Release Bundle
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify repository contains no tracked secrets or machine paths
+        run: |
+          if git ls-files --error-unmatch .env ap.env cd.env 2>/dev/null; then
+            echo "ERROR: Environment file is tracked in git!" >&2
+            exit 1
+          fi
+          if git grep -nE 'BEGIN .* PRIVATE KEY|/Users/[A-Za-z0-9._-]+/|[a-z0-9-]+\.tail[0-9a-f]+\.ts\.net' \
+            -- . ':!uv.lock' ':!web/pnpm-lock.yaml' ':!.github/workflows/ci-cd.yml'; then
+            echo "ERROR: Potential secret or machine-specific path detected!" >&2
+            exit 1
+          fi
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --dev --frozen
+
+      - name: Lint Python code
+        run: uv run ruff check src tests scripts
+
+      - name: Run Python test suite
+        run: uv run pytest -v
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12.6.0"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Typecheck and build Web UI
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+
+      - name: Upload built Web UI
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+
+  publish:
+    needs: ci
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built Web UI
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Package deploy bundle and metadata
+        run: |
+          tar --exclude='__pycache__' --exclude='*.pyc' -czf a1bench-bundle.tar.gz \
+            pyproject.toml uv.lock README.md DESIGN.md src assets scripts web/dist
+          sha256sum a1bench-bundle.tar.gz > a1bench-bundle.tar.gz.sha256
+          SHA256=$(awk '{print $1}' a1bench-bundle.tar.gz.sha256)
+          python3 - "$SHA256" <<'PY'
+          import json
+          import os
+          import sys
+          from datetime import datetime, timezone
+
+          meta = {
+              "commit": os.environ["GITHUB_SHA"],
+              "sha256": sys.argv[1],
+              "ref": os.environ["GITHUB_REF"],
+              "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+          }
+          with open("deploy-meta.json", "w", encoding="utf-8") as fh:
+              json.dump(meta, fh, indent=2)
+              fh.write("\n")
+          PY
+
+      - name: Update rolling deploy tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f deploy-main "${GITHUB_SHA}"
+          git push -f origin refs/tags/deploy-main
+
+      - name: Publish rolling deploy release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view deploy-main >/dev/null 2>&1; then
+            gh release upload deploy-main a1bench-bundle.tar.gz a1bench-bundle.tar.gz.sha256 --clobber
+            gh release upload deploy-main deploy-meta.json --clobber
+            gh release edit deploy-main --notes "Automated CI/CD build for ${GITHUB_SHA} (run ${GITHUB_RUN_ID})"
+          else
+            gh release create deploy-main \
+              a1bench-bundle.tar.gz \
+              a1bench-bundle.tar.gz.sha256 \
+              deploy-meta.json \
+              --prerelease \
+              --title "Latest main deploy bundle" \
+              --notes "Automated CI/CD build for ${GITHUB_SHA} (run ${GITHUB_RUN_ID})"
+          fi

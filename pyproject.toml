@@ -1,0 +1,46 @@
+[project]
+name = "a1mini"
+version = "0.1.0"
+description = "Custom local controller, G-code pipeline, MCP server, and Web UI for Bambu Lab A1 mini"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "paho-mqtt>=2.1.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "mcp>=2.3.0,<3",
+    "pillow>=11.0.0",
+    "python-multipart>=0.0.12",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+a1mini = "a1mini.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/a1mini"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

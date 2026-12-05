@@ -1,0 +1,6 @@
+{
+  "id": "pla_balanced_stock",
+  "name": "PLA balanced stock",
+  "description": "Standard PLA temperatures and stock startup calibrations.",
+  "thermal": {"nozzle_initial_layer_c": 220, "nozzle_c": 220, "bed_initial_layer_c": 60, "bed_c": 60}
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=A1Bench Virtual Wi-Fi AP (ap0)
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/a1mbench-ap.sh start
+ExecStopPost=/usr/local/sbin/a1mbench-ap.sh stop
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

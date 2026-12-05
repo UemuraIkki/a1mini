@@ -1,0 +1,8 @@
+[Unit]
+Description=A1Bench Pull-Based Auto-Deployer
+After=network-online.target a1bench.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/a1bench-pull-deploy.sh

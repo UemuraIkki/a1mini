@@ -1,0 +1,7 @@
+[Unit]
+Description=A1Bench AP Watchdog (channel & printer lease sync)
+After=a1mbench-ap.service NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/a1mbench-ap-watchdog.sh

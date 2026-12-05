@@ -1,0 +1,11 @@
+{
+  "id": "tpu_gentle_direct",
+  "name": "TPU gentle direct",
+  "description": "Center a direct TPU toolpath and reduce initial speed and acceleration.",
+  "filament": {"material": "TPU", "density_g_cm3": 1.21},
+  "thermal": {"nozzle_initial_layer_c": 230, "nozzle_c": 225, "bed_initial_layer_c": 45, "bed_c": 45},
+  "processors": [
+    {"name": "direct_gcode"},
+    {"name": "flow_pressure", "params": {"speed_percent": 45, "max_accel": 1800}}
+  ]
+}

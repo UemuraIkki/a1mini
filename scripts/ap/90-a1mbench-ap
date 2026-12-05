@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+IFACE="${1:-}"
+ACTION="${2:-}"
+
+ENV_FILE="/etc/a1mbench-ap/ap.env"
+STA_IFACE="wlp4s0"
+if [[ -f "$ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+fi
+
+if [[ "$IFACE" != "$STA_IFACE" ]]; then
+  exit 0
+fi
+
+case "$ACTION" in
+  up|dhcp4-change|connectivity-change)
+    systemctl start --no-block a1mbench-ap-watchdog.service || true
+    ;;
+esac

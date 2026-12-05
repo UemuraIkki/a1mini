@@ -1,0 +1,7 @@
+{
+  "id": "pla_fast_quiet",
+  "name": "PLA fast start and quiet",
+  "description": "Skip the vibration sweep and limit initial print speed and acceleration.",
+  "calibration": {"fast_start": true},
+  "processors": [{"name": "flow_pressure", "params": {"speed_percent": 75, "max_accel": 3500}}]
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run A1Bench AP Watchdog every 60s
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=60s
+Unit=a1mbench-ap-watchdog.service
+
+[Install]
+WantedBy=timers.target

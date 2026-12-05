@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "A1Bench",
+  "short_name": "A1Bench",
+  "description": "Local A1 mini monitoring, G-code composition, toolpath validation, and print recipes.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F4F4F0",
+  "theme_color": "#F4F4F0",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

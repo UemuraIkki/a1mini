@@ -1,0 +1,16 @@
+{
+  "id": "pla_temp_tower_gradient",
+  "name": "PLA temperature tower",
+  "description": "Test PLA nozzle targets from 225 °C to 205 °C over five 4 mm bands.",
+  "thermal": {"nozzle_initial_layer_c": 225},
+  "processors": [{
+    "name": "thermal_gradient",
+    "params": {"zones": [
+      {"min_z": 0, "max_z": 4.2, "nozzle_temp_c": 225},
+      {"min_z": 4.2, "max_z": 8.2, "nozzle_temp_c": 220},
+      {"min_z": 8.2, "max_z": 12.2, "nozzle_temp_c": 215},
+      {"min_z": 12.2, "max_z": 16.2, "nozzle_temp_c": 210},
+      {"min_z": 16.2, "max_z": 20.2, "nozzle_temp_c": 205}
+    ]}
+  }]
+}

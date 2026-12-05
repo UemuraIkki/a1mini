@@ -1,0 +1,7 @@
+{
+  "id": "fullcontrol_nonplanar",
+  "name": "FullControl non-planar",
+  "description": "Center a direct toolpath and allow coordinated XY and Z extrusion.",
+  "allow_nonplanar": true,
+  "processors": [{"name": "direct_gcode"}]
+}

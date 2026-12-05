@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "a1mini": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/path/to/a1mini",
+        "run",
+        "a1mini",
+        "mcp"
+      ]
+    }
+  }
+}

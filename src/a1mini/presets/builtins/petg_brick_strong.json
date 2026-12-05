@@ -1,0 +1,8 @@
+{
+  "id": "petg_brick_strong",
+  "name": "PETG brick layers",
+  "description": "Stagger alternate perimeter loops on interior layers of a PETG print.",
+  "filament": {"material": "PETG", "density_g_cm3": 1.27},
+  "thermal": {"nozzle_initial_layer_c": 245, "nozzle_c": 240, "bed_initial_layer_c": 75, "bed_c": 75},
+  "processors": [{"name": "brick_layers"}]
+}
