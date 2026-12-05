@@ -16,6 +16,13 @@ from starlette.datastructures import UploadFile
 
 from a1mini.config import Mode, PublicSettings, Settings
 from a1mini.gcode.pipeline import JobPipeline
+from a1mini.gcode.planar_trace import (
+    PlanarTraceRequest,
+    PlanarTraceStartRequest,
+    TextPathsRequest,
+    build_text_paths,
+    compile_planar_xy_trace,
+)
 from a1mini.gcode.slicer import SlicerBridge, SlicerNotInstalledError
 from a1mini.gcode.templates import generate_end_gcode, generate_start_gcode
 from a1mini.jobs import (
@@ -492,3 +499,41 @@ def templates(inputs: TemplateInput):
     )
     end = generate_end_gcode(inputs.final_z, z_offset_mm=inputs.calibration.effective_z_offset_mm)
     return {"start_gcode": "\n".join(start) + "\n", "end_gcode": "\n".join(end) + "\n"}
+
+
+@router.post("/motion/text-paths")
+def motion_text_paths(inputs: TextPathsRequest):
+    return build_text_paths(inputs)
+
+
+@router.post("/motion/trace/preview")
+def motion_trace_preview(inputs: PlanarTraceRequest):
+    return compile_planar_xy_trace(inputs)
+
+
+@router.post("/motion/trace/start")
+def motion_trace_start(inputs: PlanarTraceStartRequest, manager: Manager):
+    plan = compile_planar_xy_trace(inputs)
+    if manager.settings.mode == "lan" and not inputs.confirm_safety_checked:
+        return JSONResponse(
+            {
+                "status": "confirmation_required",
+                "mode": "lan",
+                "plan": plan.model_dump(mode="json"),
+            },
+            status_code=409,
+        )
+    try:
+        return manager.trace_runner.start(manager, plan)
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.get("/motion/trace/status")
+def motion_trace_status(manager: Manager):
+    return manager.trace_runner.status()
+
+
+@router.post("/motion/trace/stop")
+def motion_trace_stop(manager: Manager):
+    return manager.trace_runner.stop()

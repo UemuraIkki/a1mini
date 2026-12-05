@@ -1,5 +1,6 @@
 """LAN printer adapter for the three Bambu services."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from threading import Lock
 
@@ -95,6 +96,9 @@ class LanPrinterClient(PrinterClient):
 
     def send_gcode_line(self, line: str) -> None:
         self._configured_mqtt().send_gcode_line(line)
+
+    def send_gcode_lines(self, lines: Sequence[str]) -> None:
+        self._configured_mqtt().send_gcode_lines(lines)
 
     def close(self) -> None:
         if self._mqtt is not None:

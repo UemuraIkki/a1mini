@@ -229,3 +229,71 @@ export interface TemplatePreview {
   start_gcode: string;
   end_gcode: string;
 }
+
+export type PointXY = [number, number];
+
+export interface BoundsXY {
+  x_min: number;
+  x_max: number;
+  y_min: number;
+  y_max: number;
+}
+
+export interface FallbackGlyph {
+  char: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface TextPathsResponse {
+  strokes: PointXY[][];
+  fallback_glyphs: FallbackGlyph[];
+  bounds_xy: BoundsXY | null;
+  char_count: number;
+}
+
+export interface PlanarTraceInput {
+  strokes: PointXY[][];
+  draw_speed_mm_s: number;
+  travel_speed_mm_s: number;
+  simplify_mm: number;
+  home_xy: boolean;
+  return_to_center: boolean;
+}
+
+export interface PlanarTracePlan {
+  stroke_count: number;
+  point_count: number;
+  command_count: number;
+  draw_distance_mm: number;
+  travel_distance_mm: number;
+  total_distance_mm: number;
+  estimated_duration_s: number;
+  bounds_xy: BoundsXY;
+  home_xy: boolean;
+  return_to_center: boolean;
+  commands: string[];
+  gcode: string;
+  strokes: PointXY[][];
+}
+
+export type TraceState = 'idle' | 'running' | 'completed' | 'cancelled' | 'failed';
+
+export interface TraceJobStatus {
+  job_id: string;
+  state: TraceState;
+  mode: Mode | null;
+  current_command: number;
+  total_commands: number;
+  progress_percent: number;
+  current_x: number;
+  current_y: number;
+  stroke_count: number;
+  total_distance_mm: number;
+  estimated_duration_s: number;
+  started_at: string | null;
+  finished_at: string | null;
+  message: string;
+}

@@ -485,6 +485,40 @@ li.phase-active { color: var(--ink); font-weight: 700; }
 .motion-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
 .explorer-path { padding: 8px 14px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--border); }
+
+.trace-layout { grid-template-columns: minmax(320px, 1.25fr) minmax(300px, 1fr); }
+.trace-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.trace-canvas-wrap { display: grid; gap: 12px; padding: 14px; }
+.trace-text-controls { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--page); }
+.trace-text-top { display: grid; gap: 8px; }
+.trace-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.trace-canvas-frame {
+  position: relative;
+  width: 100%;
+  max-width: 540px;
+  aspect-ratio: 1 / 1;
+  margin-inline: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--page);
+}
+.trace-canvas { display: block; width: 100%; height: 100%; }
+.trace-canvas.is-drawable { touch-action: none; cursor: crosshair; }
+.trace-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.trace-progress-box { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--page); }
+.trace-progress-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 12px; }
 .explorer-shortcuts { display: flex; gap: 4px; flex-wrap: wrap; padding: 10px 14px 4px; }
 .explorer-shortcuts .button { min-height: 32px; padding: 4px 10px; font: 500 11.5px var(--type-mono); }
 .file-list, .preset-list, .diagnostic-list, .discovery-list { list-style: none; margin: 0; padding: 0; }
@@ -752,7 +786,7 @@ li.phase-active { color: var(--ink); font-weight: 700; }
     padding: 4px 8px;
     border-top: 1px solid var(--border);
     background: var(--surface);
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
   }
   .app-nav a { justify-content: center; gap: 6px; min-height: 44px; padding: 6px 4px; font-size: 12px; }

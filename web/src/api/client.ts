@@ -1,7 +1,8 @@
 import type {
   BuildJobResult, BuildOptions, ConnectionDiagnostics, ConnectionInput, DiscoveredPrinter,
-  Preset, PrinterStatus, PrintSummary, ProcessorDefinition, PublicSettings, SampleKind, SDFile,
-  SettingsInput, SlicerInfo, SpeedLevel, TemplatePreview, ToolpathLayer,
+  PlanarTraceInput, PlanarTracePlan, Preset, PrinterStatus, PrintSummary, ProcessorDefinition,
+  PublicSettings, SampleKind, SDFile, SettingsInput, SlicerInfo, SpeedLevel, TemplatePreview,
+  TextPathsResponse, ToolpathLayer, TraceJobStatus,
 } from '../types';
 
 export class ApiError extends Error {
@@ -81,6 +82,16 @@ export const api = {
   connectionTest: (body: ConnectionInput) => request<ConnectionDiagnostics>('/connection/test', json(body)),
   discover: () => request<DiscoveredPrinter[]>('/connection/discover'),
   slicer: (signal?: AbortSignal) => request<SlicerInfo>('/slicer/info', { signal }),
+  textPaths: (
+    body: { text: string; char_height_mm: number; letter_spacing_ratio: number },
+    signal?: AbortSignal,
+  ) => request<TextPathsResponse>('/motion/text-paths', json(body, 'POST', signal)),
+  tracePreview: (body: PlanarTraceInput, signal?: AbortSignal) =>
+    request<PlanarTracePlan>('/motion/trace/preview', json(body, 'POST', signal)),
+  traceStart: (body: PlanarTraceInput & { confirm_safety_checked: boolean }) =>
+    request<TraceJobStatus>('/motion/trace/start', json(body, 'POST')),
+  traceStatus: (signal?: AbortSignal) => request<TraceJobStatus>('/motion/trace/status', { signal }),
+  traceStop: () => request<TraceJobStatus>('/motion/trace/stop', { method: 'POST' }),
 };
 
 export function errorMessage(error: unknown): string {

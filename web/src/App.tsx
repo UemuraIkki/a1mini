@@ -1,4 +1,4 @@
-import { AudioLines, Boxes, Layers3, Moon, Radio, Settings2, Sun } from 'lucide-react';
+import { AudioLines, Boxes, Layers3, Moon, PenTool, Radio, Settings2, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { usePrinterStatus } from './api/usePrinterStatus';
@@ -6,13 +6,15 @@ import { MonitorView } from './views/MonitorView';
 import { ComposerView } from './views/ComposerView';
 import { RecipesView } from './views/RecipesView';
 import { SettingsView } from './views/SettingsView';
+import { TraceView } from './views/TraceView';
 import { DesignPreviewView } from './views/DesignPreviewView';
 
 export type Theme = 'light' | 'dark';
-type PageId = 'monitor' | 'composer' | 'recipes' | 'settings' | 'design-preview';
+type PageId = 'monitor' | 'trace' | 'composer' | 'recipes' | 'settings' | 'design-preview';
 
 const destinations = [
   { id: 'monitor', path: '/', name: 'Monitor', icon: AudioLines },
+  { id: 'trace', path: '/trace', name: 'Trace', icon: PenTool },
   { id: 'composer', path: '/composer', name: 'Composer', icon: Layers3 },
   { id: 'recipes', path: '/recipes', name: 'Recipes', icon: Boxes },
   { id: 'settings', path: '/settings', name: 'Settings', icon: Settings2 },
@@ -153,6 +155,7 @@ export default function App() {
       </aside>
       <main id="main-content" className="app-main" tabIndex={-1}>
         {page === 'monitor' && <MonitorView status={status} canControl={Boolean(connected)} onStatus={setStatus} />}
+        {page === 'trace' && <TraceView mode={mode} connected={Boolean(connected)} />}
         {page === 'composer' && <ComposerView mode={mode} />}
         {page === 'recipes' && <RecipesView />}
         {page === 'settings' && <SettingsView />}

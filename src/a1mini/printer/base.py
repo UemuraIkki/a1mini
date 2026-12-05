@@ -2,11 +2,12 @@
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
 from pydantic import TypeAdapter
 
-from a1mini.gcode._motion import COMMAND, PAREN_COMMENT, WORD, format_number
+from a1mini.gcode._motion import COMMAND, NUMBER, PAREN_COMMENT, WORD, format_number
 from a1mini.gcode.validator import DANGEROUS_CODES
 from a1mini.models import (
     BedTemp,
@@ -35,6 +36,14 @@ def validate_inline_gcode(line: str) -> str:
     if command.partition(".")[0] in DANGEROUS_CODES:
         raise ValueError(f"{command} is blocked")
     words = code[match.end() :].strip()
+    if command == "G28":
+        tokens = words.upper().split()
+        if any(not re.fullmatch(rf"[XYZO](?:{NUMBER})?", token) for token in tokens):
+            raise ValueError("Invalid G-code parameters")
+        axes = [token[0] for token in tokens]
+        if len(axes) != len(set(axes)):
+            raise ValueError("Ambiguous G-code parameters")
+        return code
     if re.sub(WORD, "", words).strip():
         raise ValueError("Invalid G-code parameters")
     params = [(name.upper(), float(value)) for name, value in WORD.findall(words)]
@@ -141,6 +150,10 @@ class PrinterClient(ABC):
 
     @abstractmethod
     def send_gcode_line(self, line: str) -> None: ...
+
+    def send_gcode_lines(self, lines: Sequence[str]) -> None:
+        for line in lines:
+            self.send_gcode_line(line)
 
     @abstractmethod
     def close(self) -> None: ...

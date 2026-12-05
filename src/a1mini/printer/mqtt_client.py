@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Sequence
 from copy import deepcopy
 from datetime import UTC, datetime
 from itertools import count
@@ -354,6 +355,21 @@ class BambuMqttClient:
 
     def send_gcode_line(self, line: str) -> None:
         self._command("gcode_line", param=validate_inline_gcode(line) + "\n")
+
+    def send_gcode_lines(self, lines: Sequence[str], *, max_bytes: int = 450) -> None:
+        validated = [validate_inline_gcode(line) for line in lines]
+        batch: list[str] = []
+        batch_bytes = 0
+        for line in validated:
+            encoded_len = len(line) + 1
+            if batch and batch_bytes + encoded_len > max_bytes:
+                self._command("gcode_line", param="\n".join(batch) + "\n")
+                batch = []
+                batch_bytes = 0
+            batch.append(line)
+            batch_bytes += encoded_len
+        if batch:
+            self._command("gcode_line", param="\n".join(batch) + "\n")
 
     def close(self) -> None:
         with self._connection_lock:

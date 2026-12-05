@@ -74,6 +74,9 @@ class MockPrinterClient(PrinterClient):
         self._last_clock = monotonic()
         self._manual = False
         self._paused = False
+        self._head_x = 90.0
+        self._head_y = 90.0
+        self._head_moved = False
 
     def _phase(self, phase: Phase) -> None:
         self._state.phase = phase
@@ -280,8 +283,19 @@ class MockPrinterClient(PrinterClient):
             self._sync()
             if command in {"M104", "M109"}:
                 self._state.nozzle_target_c = words.get("S", words.get("R"))
-            if command in {"M140", "M190"}:
+            elif command in {"M140", "M190"}:
                 self._state.bed_target_c = words.get("S", words.get("R"))
+            elif command == "G28":
+                self._head_x = 0.0
+                self._head_y = 0.0
+                self._head_moved = True
+            elif command in {"G0", "G1"}:
+                if "X" in words:
+                    self._head_x = max(0.0, min(180.0, float(words["X"])))
+                    self._head_moved = True
+                if "Y" in words:
+                    self._head_y = max(0.0, min(180.0, float(words["Y"])))
+                    self._head_moved = True
 
     def capture_camera(self) -> bytes:
         status = self.get_status()
@@ -350,6 +364,9 @@ class MockPrinterClient(PrinterClient):
         elif status.phase in {"BED_LEVELING", "VIBRATION_CALIBRATION", "FLOW_CALIBRATION"}:
             head_x = 240 + int((status.updated_at.second * 37) % 160)
             head_y = 112
+        elif self._head_moved:
+            head_x = round(140 + (self._head_x / 180.0) * 360)
+            head_y = round(84 + (1.0 - self._head_y / 180.0) * 52)
         else:
             head_x = 148
             head_y = 84

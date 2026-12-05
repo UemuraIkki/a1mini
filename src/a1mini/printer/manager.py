@@ -11,6 +11,7 @@ from .base import PrinterClient
 from .discovery import diagnose_connection
 from .lan_client import LanPrinterClient
 from .mock_client import MockPrinterClient
+from .trace_runner import MotionTraceRunner
 
 
 class PrinterManager:
@@ -26,6 +27,7 @@ class PrinterManager:
         self.print_lock = Lock()
         self.command_lock = Lock()
         self.stop_generation = 0
+        self.trace_runner = MotionTraceRunner()
 
     @classmethod
     def shared(cls) -> "PrinterManager":
@@ -125,6 +127,7 @@ class PrinterManager:
             return client.get_status()
 
     def close(self) -> None:
+        self.trace_runner.stop()
         with self._lock:
             self._closed = True
             self._retire_active()
