@@ -1,4 +1,4 @@
-import { PenTool, Play, RotateCcw, Square, Trash2, Type } from 'lucide-react';
+import { Layers3, PenTool, Play, RotateCcw, Square, Trash2, Type } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { api, errorMessage } from '../api/client';
@@ -42,7 +42,15 @@ function positionAtProgress(strokes: PointXY[][], progress: number): PointXY | n
   return segments[segments.length - 1].to;
 }
 
-export function TraceView({ mode, connected }: { mode?: Mode; connected: boolean }) {
+export function TraceView({
+  mode,
+  connected,
+  onNavigate,
+}: {
+  mode?: Mode;
+  connected: boolean;
+  onNavigate?: (path: string) => void;
+}) {
   const [inputMode, setInputMode] = useState<'draw' | 'text'>('draw');
   const [drawStrokes, setDrawStrokes] = useState<PointXY[][]>([]);
   const [textInput, setTextInput] = useState('A1mini');
@@ -538,6 +546,23 @@ export function TraceView({ mode, connected }: { mode?: Mode; connected: boolean
                   >
                     手描きキャンバスへ追加して追記
                   </button>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      className="button button-compact"
+                      disabled={!textInput.trim()}
+                      onClick={() => {
+                        const params = new URLSearchParams({
+                          source: 'text',
+                          text: textInput,
+                          size: String(charHeightMm),
+                        });
+                        onNavigate(`/composer?${params.toString()}`);
+                      }}
+                    >
+                      <Layers3 size={14} /> この文字を3D印刷する
+                    </button>
+                  )}
                   {hasFallbackKanji && (
                     <span className="muted" style={{ fontSize: '12px' }}>
                       漢字・特殊文字はアウトライン輪郭を自動抽出して軌跡化しています

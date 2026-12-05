@@ -25,6 +25,7 @@ from a1mini.gcode.planar_trace import (
 )
 from a1mini.gcode.slicer import SlicerBridge, SlicerNotInstalledError
 from a1mini.gcode.templates import generate_end_gcode, generate_start_gcode
+from a1mini.gcode.text_print import TextPrintSpec, generate_text_print_gcode
 from a1mini.jobs import (
     PrintOptions,
     SampleKind,
@@ -108,6 +109,10 @@ class ValidationInput(Model):
 
 class SampleInput(BuildOptions):
     kind: SampleKind
+
+
+class TextPrintInput(BuildOptions, TextPrintSpec):
+    pass
 
 
 class TemperatureInput(Model):
@@ -411,6 +416,44 @@ def sample(inputs: SampleInput, manager: Manager):
             **overrides,
         )
     )
+
+
+def _merge_dicts(base: dict, patch: dict) -> dict:
+    merged = dict(base)
+    for key, value in patch.items():
+        if isinstance(merged.get(key), dict) and isinstance(value, dict):
+            merged[key] = _merge_dicts(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+@router.post("/jobs/text")
+def build_text_print(inputs: TextPrintInput, manager: Manager):
+    settings = manager.settings
+    selected = PresetStore(settings.data_dir).get(inputs.preset_id)
+    overrides = dict(inputs.overrides or {})
+    overrides.setdefault("layer_height_mm", inputs.layer_height_mm)
+    req = build_request(
+        raw_gcode=[],
+        direct=False,
+        preset_id=inputs.preset_id,
+        calibration=inputs.calibration,
+        thermal=inputs.thermal,
+        processors=inputs.processors,
+        overrides=overrides,
+        sample_max_points=inputs.sample_max_points,
+        ams_mapping=inputs.ams_mapping,
+    )
+    effective = Preset.model_validate(_merge_dicts(selected.model_dump(), req.overrides))
+    spec = TextPrintSpec.model_validate(inputs.model_dump(include=set(TextPrintSpec.model_fields)))
+    lines = generate_text_print_gcode(
+        spec,
+        filament_diameter_mm=effective.filament.diameter_mm,
+        thermal=effective.thermal,
+    )
+    req.raw_gcode = lines
+    return JobPipeline(settings).build(req)
 
 
 @router.get("/jobs")

@@ -247,6 +247,21 @@ export interface FallbackGlyph {
   height: number;
 }
 
+export interface TextPrintRequest extends BuildOptions {
+  text: string;
+  extra_strokes?: PointXY[][];
+  char_height_mm: number;
+  letter_spacing_ratio: number;
+  line_spacing_ratio?: number;
+  text_height_mm: number;
+  layer_height_mm: number;
+  line_width_mm: number;
+  bold_passes: number;
+  include_base: boolean;
+  base_height_mm: number;
+  base_padding_mm: number;
+}
+
 export interface TextPathsResponse {
   strokes: PointXY[][];
   fallback_glyphs: FallbackGlyph[];

@@ -2,7 +2,7 @@ import type {
   BuildJobResult, BuildOptions, ConnectionDiagnostics, ConnectionInput, DiscoveredPrinter,
   PlanarTraceInput, PlanarTracePlan, Preset, PrinterStatus, PrintSummary, ProcessorDefinition,
   PublicSettings, SampleKind, SDFile, SettingsInput, SlicerInfo, SpeedLevel, TemplatePreview,
-  TextPathsResponse, ToolpathLayer, TraceJobStatus,
+  TextPathsResponse, TextPrintRequest, ToolpathLayer, TraceJobStatus,
 } from '../types';
 
 export class ApiError extends Error {
@@ -58,6 +58,8 @@ export const api = {
   },
   sample: (kind: SampleKind, options: BuildOptions) =>
     request<BuildJobResult>('/jobs/sample', json({ ...options, kind }, 'POST', AbortSignal.timeout(120_000))),
+  textPrint: (body: TextPrintRequest) =>
+    request<BuildJobResult>('/jobs/text', json(body, 'POST', AbortSignal.timeout(120_000))),
   toolpath: (id: string, signal?: AbortSignal) => request<ToolpathLayer[]>(`${jobPath(id)}/toolpath`, { signal }),
   download: (id: string) => `/api${jobPath(id)}/download`,
   async printPreview(id: string) {
@@ -83,7 +85,13 @@ export const api = {
   discover: () => request<DiscoveredPrinter[]>('/connection/discover'),
   slicer: (signal?: AbortSignal) => request<SlicerInfo>('/slicer/info', { signal }),
   textPaths: (
-    body: { text: string; char_height_mm: number; letter_spacing_ratio: number },
+    body: {
+      text: string;
+      char_height_mm: number;
+      letter_spacing_ratio: number;
+      line_spacing_ratio?: number;
+      margin_mm?: number;
+    },
     signal?: AbortSignal,
   ) => request<TextPathsResponse>('/motion/text-paths', json(body, 'POST', signal)),
   tracePreview: (body: PlanarTraceInput, signal?: AbortSignal) =>

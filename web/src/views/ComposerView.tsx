@@ -1,7 +1,8 @@
-import { ArrowDownToLine, ClipboardCheck, Layers3, Send, Upload } from 'lucide-react';
+import { ArrowDownToLine, ClipboardCheck, Layers3, Send, Type, Upload } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api/client';
+import { traceFallbackGlyphs } from '../lib/canvasTrace';
 import type {
   BuildJobResult, BuildOptions, Mode, Preset, PrintSummary, ProcessorDefinition,
   SampleKind, ValidationIssue, ValidationReport,
@@ -177,10 +178,39 @@ function SafetyGate({
 const defaultPresetId = 'pla_balanced_stock';
 const acceptedFile = /\.(?:gcode(?:\.3mf)?|stl)$/i;
 
+function computeTextPrintMargin(includeBase: boolean, basePaddingMm: number): number {
+  const margin = includeBase ? basePaddingMm + 7 : 10;
+  return Math.min(55, Math.max(10, margin));
+}
+
+function initialTextQuery() {
+  if (typeof window === 'undefined') return { source: 'file' as const, text: 'A1mini', size: 24 };
+  const params = new URLSearchParams(window.location.search);
+  const rawSource = params.get('source');
+  const rawText = params.get('text')?.slice(0, 200);
+  const rawSize = Number(params.get('size'));
+  return {
+    source: rawSource === 'text' ? ('text' as const) : ('file' as const),
+    text: rawText && rawText.trim() ? rawText : 'A1mini',
+    size: Number.isFinite(rawSize) ? Math.min(60, Math.max(10, Math.round(rawSize))) : 24,
+  };
+}
+
 export function ComposerView({ mode }: { mode?: Mode }) {
-  const [source, setSource] = useState<'file' | 'paste'>('file');
+  const initialQuery = initialTextQuery();
+  const [source, setSource] = useState<'file' | 'paste' | 'text'>(initialQuery.source);
   const [file, setFile] = useState<File | null>(null);
   const [gcode, setGcode] = useState('');
+  const [textInput, setTextInput] = useState(initialQuery.text);
+  const [textCharHeight, setTextCharHeight] = useState(initialQuery.size);
+  const [textLetterSpacing] = useState(0.25);
+  const [textHeightMm, setTextHeightMm] = useState(1.6);
+  const [textLayerHeightMm, setTextLayerHeightMm] = useState(0.2);
+  const [textBoldPasses, setTextBoldPasses] = useState(2);
+  const [textIncludeBase, setTextIncludeBase] = useState(true);
+  const [textBaseHeightMm, setTextBaseHeightMm] = useState(0.8);
+  const [textBasePaddingMm, setTextBasePaddingMm] = useState(6);
+  const [textKanjiActive, setTextKanjiActive] = useState(false);
   const [activeSample, setActiveSample] = useState<SampleKind | null>(null);
   const [mobileTab, setMobileTab] = useState<'build' | 'preview'>('build');
   const [direct, setDirect] = useState(false);
@@ -201,7 +231,10 @@ export function ComposerView({ mode }: { mode?: Mode }) {
   const filePicker = useRef<HTMLInputElement>(null);
   const dirty = useRef(false);
   const composeForm = useId();
-  const supportsDirect = source === 'paste' || !file || /\.gcode$/i.test(file.name);
+  const supportsDirect = source === 'paste' || (source === 'file' && (!file || /\.gcode$/i.test(file.name)));
+  const baseLayerCount = textIncludeBase ? Math.max(1, Math.round(textBaseHeightMm / textLayerHeightMm)) : 0;
+  const textLayerCount = Math.max(1, Math.round(textHeightMm / textLayerHeightMm));
+  const totalHeightMm = ((baseLayerCount + textLayerCount) * textLayerHeightMm).toFixed(2);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -259,6 +292,41 @@ export function ComposerView({ mode }: { mode?: Mode }) {
       calibration,
       processors: steps.map(({ name, enabled, params }) => ({ name, enabled, params })),
     };
+    if (source === 'text') {
+      if (!textInput.trim()) {
+        setSourceError('印刷する文字を入力してください。');
+        document.getElementById(composeForm)?.scrollIntoView({ block: 'start' });
+        return;
+      }
+      await runBuild('build', async () => {
+        const marginMm = computeTextPrintMargin(textIncludeBase, textBasePaddingMm);
+        const paths = await api.textPaths({
+          text: textInput,
+          char_height_mm: textCharHeight,
+          letter_spacing_ratio: textLetterSpacing,
+          line_spacing_ratio: 1.45,
+          margin_mm: marginMm,
+        });
+        const extraStrokes = paths.fallback_glyphs.length > 0 ? traceFallbackGlyphs(paths.fallback_glyphs) : [];
+        setTextKanjiActive(paths.fallback_glyphs.length > 0);
+        return api.textPrint({
+          ...options,
+          text: textInput,
+          extra_strokes: extraStrokes,
+          char_height_mm: textCharHeight,
+          letter_spacing_ratio: textLetterSpacing,
+          line_spacing_ratio: 1.45,
+          text_height_mm: textHeightMm,
+          layer_height_mm: textLayerHeightMm,
+          line_width_mm: 0.45,
+          bold_passes: textBoldPasses,
+          include_base: textIncludeBase,
+          base_height_mm: textBaseHeightMm,
+          base_padding_mm: textBasePaddingMm,
+        });
+      });
+      return;
+    }
     const input = source === 'file' ? file : gcode.trim();
     if (!input) {
       if (activeSample) {
@@ -293,6 +361,7 @@ export function ComposerView({ mode }: { mode?: Mode }) {
   }
 
   const sample = (kind: SampleKind) => {
+    setSource('file');
     setActiveSample(kind);
     setFile(null);
     const recommendedPreset = kind === 'fullcontrol_wave_vase' ? 'fullcontrol_nonplanar' : 'pla_temp_tower_gradient';
@@ -370,6 +439,9 @@ export function ComposerView({ mode }: { mode?: Mode }) {
                 <button className="button" type="button" aria-pressed={source === 'paste'} onClick={() => setSource('paste')}>
                   Paste G-code
                 </button>
+                <button className="button" type="button" aria-pressed={source === 'text'} onClick={() => { setSource('text'); setSourceError(''); }}>
+                  <Type size={14} /> Text 3D Print
+                </button>
               </div>
               {source === 'file' ? (
                 <div
@@ -393,7 +465,7 @@ export function ComposerView({ mode }: { mode?: Mode }) {
                   <span className="muted mono">.gcode · .gcode.3mf · .stl</span>
                   <button type="button" className="button" onClick={() => filePicker.current?.click()}>Browse file</button>
                 </div>
-              ) : (
+              ) : source === 'paste' ? (
                 <label>
                   Raw G-code
                   <textarea
@@ -405,16 +477,122 @@ export function ComposerView({ mode }: { mode?: Mode }) {
                     onChange={(event) => { setGcode(event.target.value); setActiveSample(null); }}
                   />
                 </label>
+              ) : (
+                <div className="form-stack">
+                  <label>
+                    3D印刷する文字（英数字・ひらがな・カタカナ・漢字・複数行）
+                    <textarea
+                      rows={3}
+                      maxLength={200}
+                      placeholder="例: A1mini / こんにちは / 印刷テスト"
+                      value={textInput}
+                      onChange={(event) => { setTextInput(event.target.value); setActiveSample(null); setSourceError(''); }}
+                    />
+                  </label>
+                  <div className="trace-presets">
+                    {['A1mini', 'こんにちは', '印刷テスト'].map((sampleText) => (
+                      <button
+                        key={sampleText}
+                        type="button"
+                        className="button button-compact"
+                        onClick={() => { setTextInput(sampleText); setSourceError(''); }}
+                      >
+                        {sampleText}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="form-grid">
+                    <label>
+                      文字サイズ ({textCharHeight} mm)
+                      <input
+                        type="range"
+                        min={10}
+                        max={60}
+                        step={2}
+                        value={textCharHeight}
+                        onChange={(event) => setTextCharHeight(event.target.valueAsNumber)}
+                      />
+                    </label>
+                    <label>
+                      文字の厚み・高さ ({textHeightMm.toFixed(1)} mm)
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={6.0}
+                        step={0.2}
+                        value={textHeightMm}
+                        onChange={(event) => setTextHeightMm(event.target.valueAsNumber)}
+                      />
+                    </label>
+                    <label>
+                      文字の太さ（輪郭パス）
+                      <select value={textBoldPasses} onChange={(event) => setTextBoldPasses(Number(event.target.value))}>
+                        <option value={1}>1 パス（細字 · 約0.45 mm）</option>
+                        <option value={2}>2 パス（標準 · 約0.90 mm）</option>
+                        <option value={3}>3 パス（太字 · 約1.25 mm）</option>
+                      </select>
+                    </label>
+                    <label>
+                      レイヤー高さ
+                      <select value={textLayerHeightMm} onChange={(event) => setTextLayerHeightMm(Number(event.target.value))}>
+                        <option value={0.16}>0.16 mm（高精細）</option>
+                        <option value={0.2}>0.20 mm（標準）</option>
+                        <option value={0.24}>0.24 mm（高速）</option>
+                      </select>
+                    </label>
+                  </div>
+                  <Toggle
+                    checked={textIncludeBase}
+                    onChange={setTextIncludeBase}
+                    detail="文字の下に一体型ネームプレート土台を敷いて脱落や反りを防ぎます"
+                  >
+                    ベースプレート付き（ネームプレート型）
+                  </Toggle>
+                  {textIncludeBase && (
+                    <div className="form-grid">
+                      <label>
+                        ベース厚み ({textBaseHeightMm.toFixed(1)} mm)
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={3.0}
+                          step={0.2}
+                          value={textBaseHeightMm}
+                          onChange={(event) => setTextBaseHeightMm(event.target.valueAsNumber)}
+                        />
+                      </label>
+                      <label>
+                        ベース余白 ({textBasePaddingMm} mm)
+                        <input
+                          type="range"
+                          min={3}
+                          max={15}
+                          step={1}
+                          value={textBasePaddingMm}
+                          onChange={(event) => setTextBasePaddingMm(event.target.valueAsNumber)}
+                        />
+                      </label>
+                    </div>
+                  )}
+                  <p className="readonly-banner mono">
+                    {textIncludeBase
+                      ? `ベース ${baseLayerCount}層 + 文字 ${textLayerCount}層 = 計 ${baseLayerCount + textLayerCount}層 · 全高 ${totalHeightMm} mm`
+                      : `文字のみ ${textLayerCount}層 · 全高 ${totalHeightMm} mm`}
+                    {textKanjiActive ? ' · 漢字アウトライン輪郭抽出適用' : ''}
+                  </p>
+                </div>
               )}
               {sourceError && <Notice>{sourceError}</Notice>}
-              <Toggle
-                checked={direct && supportsDirect}
-                disabled={!supportsDirect}
-                onChange={setDirect}
-                detail="Keep raw motion moves for .gcode uploads or pasted input"
-              >
-                Direct G-code
-              </Toggle>
+              {source !== 'text' && (
+                <Toggle
+                  checked={direct && supportsDirect}
+                  disabled={!supportsDirect}
+                  onChange={setDirect}
+                  detail="Keep raw motion moves for .gcode uploads or pasted input"
+                >
+                  Direct G-code
+                </Toggle>
+              )}
               <label>
                 Recipe
                 <select value={presetId} onChange={(event) => applyPreset(event.target.value)}>

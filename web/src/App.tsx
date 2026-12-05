@@ -71,15 +71,20 @@ export default function App() {
     }
   }, [theme]);
 
-  const navigate = (event: MouseEvent<HTMLAnchorElement>, path: string) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    if (window.location.pathname !== path || window.location.hash) {
-      window.history.pushState({}, '', path);
+  const goTo = (target: string) => {
+    const current = window.location.pathname + window.location.search;
+    if (current !== target || window.location.hash) {
+      window.history.pushState({}, '', target);
       setPage(currentPage());
       window.scrollTo(0, 0);
     }
     document.getElementById('main-content')?.focus({ preventScroll: true });
+  };
+
+  const navigate = (event: MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    goTo(path);
   };
 
   return (
@@ -155,7 +160,7 @@ export default function App() {
       </aside>
       <main id="main-content" className="app-main" tabIndex={-1}>
         {page === 'monitor' && <MonitorView status={status} canControl={Boolean(connected)} onStatus={setStatus} />}
-        {page === 'trace' && <TraceView mode={mode} connected={Boolean(connected)} />}
+        {page === 'trace' && <TraceView mode={mode} connected={Boolean(connected)} onNavigate={goTo} />}
         {page === 'composer' && <ComposerView mode={mode} />}
         {page === 'recipes' && <RecipesView />}
         {page === 'settings' && <SettingsView />}
