@@ -1,3 +1,4 @@
+import errno
 import ftplib
 import json
 import struct
@@ -172,7 +173,7 @@ def test_diagnostic_reports_three_protocols_and_route_troubleshooting(monkeypatc
     mqtt = Mock()
     ftps = Mock()
     camera = Mock()
-    ftps.test_connect.side_effect = OSError(65, "No route to host")
+    ftps.test_connect.side_effect = OSError(errno.EHOSTUNREACH, "No route to host")
     camera.capture_frame.return_value = b"\xff\xd8example\xff\xd9"
     monkeypatch.setattr(discovery, "BambuFtpsClient", lambda *args, **kwargs: ftps)
     monkeypatch.setattr(discovery, "BambuCameraClient", lambda *args: camera)
