@@ -92,6 +92,7 @@ def strip_foreign_headers(lines: list[str], *, sliced: bool = False) -> list[str
     """Remove delimited metadata and printer lifecycle G-code from imported files."""
     lines = unwrap_stock_sections(lines)
     filtered: list[str] = []
+    blocks = PREAMBLE_BLOCKS | {"SKIPPABLE"} if sliced else PREAMBLE_BLOCKS
     active_block = ""
     for line in lines:
         comment = _comment(line).upper()
@@ -99,7 +100,7 @@ def strip_foreign_headers(lines: list[str], *, sliced: bool = False) -> list[str
             if comment == f"{active_block}_END":
                 active_block = ""
             continue
-        if comment.endswith("_START") and comment[:-6] in PREAMBLE_BLOCKS:
+        if comment.endswith("_START") and comment[:-6] in blocks:
             active_block = comment[:-6]
             continue
         filtered.append(line)

@@ -210,3 +210,40 @@ def test_pipeline_replaces_bambu_slicer_lifecycle_and_keeps_body(tmp_path):
     assert result.report.is_valid
     assert result.analysis.total_extruded_mm == 1
     assert result.analysis.max_nozzle_temp_c == 220
+
+
+def test_pipeline_strips_bambu_skippable_timelapse_and_clump_blocks(tmp_path):
+    from zipfile import ZipFile
+
+    path = tmp_path / "bambu2.gcode.3mf"
+    with ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Metadata/plate_1.gcode",
+            "\n".join(
+                [
+                    "; HEADER_BLOCK_START",
+                    "; HEADER_BLOCK_END",
+                    "; EXECUTABLE_BLOCK_START",
+                    "; MACHINE_START_GCODE_END",
+                    "; CHANGE_LAYER",
+                    "G0 X30 Y30 Z0.2 F1200",
+                    "; FEATURE: Outer wall",
+                    "G1 X40 E1",
+                    "; SKIPPABLE_START",
+                    "; SKIPTYPE: timelapse",
+                    "G1 X-13.0 F3000 ; move to safe pos",
+                    "; SKIPTYPE: head_wrap_detect",
+                    "G0 X187 Y178 F20000",
+                    "; SKIPPABLE_END",
+                    "; MACHINE_END_GCODE_START",
+                    "; EXECUTABLE_BLOCK_END",
+                ]
+            ),
+        )
+    result = JobPipeline(settings_for(tmp_path)).build(BuildJobRequest(gcode_3mf=path))
+    assert result.report.is_valid
+    assert result.report.errors == []
+    assert result.analysis.total_extruded_mm == 1
+    gcode_text = result.gcode_path.read_text(encoding="utf-8")
+    assert "X-13" not in gcode_text
+    assert "X187" not in gcode_text
