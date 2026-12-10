@@ -35,6 +35,7 @@ class ProcessorRegistry:
         from .direct_gcode import DirectGCodeProcessor
         from .flow_pressure import FlowPressureProcessor
         from .overhang_tuning import OverhangTuningProcessor
+        from .raft_base import RaftBaseProcessor
         from .thermal_gradient import ThermalGradientProcessor
 
         self._processors: dict[str, GCodeProcessor] = {}
@@ -43,6 +44,7 @@ class ProcessorRegistry:
             DirectGCodeProcessor,
             FlowPressureProcessor,
             OverhangTuningProcessor,
+            RaftBaseProcessor,
             ThermalGradientProcessor,
         ):
             self.register(processor())

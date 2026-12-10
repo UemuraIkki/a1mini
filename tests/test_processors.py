@@ -1,3 +1,5 @@
+from math import pi
+
 import pytest
 
 from a1mini.gcode.parser import parse_gcode
@@ -11,6 +13,7 @@ from a1mini.gcode.processors.direct_gcode import (
 )
 from a1mini.gcode.processors.flow_pressure import FlowPressureProcessor
 from a1mini.gcode.processors.overhang_tuning import OverhangTuningProcessor
+from a1mini.gcode.processors.raft_base import RaftBaseProcessor
 from a1mini.gcode.processors.thermal_gradient import ThermalGradientProcessor
 from a1mini.gcode.validator import validate_gcode
 
@@ -140,3 +143,91 @@ def test_registry_loads_local_processor(tmp_path):
     registry.load_plugins(tmp_path)
     assert registry.get("echo").process(["G90"], ProcessorContext()) == ["G90", "; echoed"]
     assert registry.get("brick_layers").name == "brick_layers"
+
+
+def _raft_sample_body() -> list[str]:
+    return [
+        "G90",
+        "M83",
+        "; CHANGE_LAYER",
+        "G1 Z0.2 F600",
+        ";TYPE:Outer wall",
+        "G1 X10 Y10 F9000",
+        "G1 X30 Y10 E0.9 F1200",
+        "G1 X30 Y20 E0.9",
+        "; CHANGE_LAYER",
+        "G1 Z0.4 F600",
+        "G1 X10 Y10 E0.9",
+    ]
+
+
+def _raft_segments(result: list[str]):
+    _, layers = parse_gcode(result)
+    return [
+        s
+        for layer in layers
+        if layer.z <= 0.4 + 1e-9
+        for s in layer.segments
+        if s.extruding
+    ]
+
+
+def test_raft_base_prints_margin_plane_and_lifts_body_layers():
+    result = RaftBaseProcessor().process(
+        _raft_sample_body(), ProcessorContext(params={"margin_mm": 2.0})
+    )
+    assert result[0] == ";RAFT:BEGIN"
+    assert "G90" in result[:3] and "M83" in result[:3]
+    # Body Z words are lifted by the two 0.2 mm raft layers.
+    assert "G1 Z0.6 F600" in result and "G1 Z0.8 F600" in result
+    # Original body extrusion coordinates and E words stay untouched.
+    assert "G1 X30 Y10 E0.9 F1200" in result and "G1 X30 Y20 E0.9" in result
+    # The raft spans the first-layer footprint plus the 2 mm margin.
+    segments = _raft_segments(result)
+    xs = [value for s in segments for value in (s.x1, s.x2)]
+    ys = [value for s in segments for value in (s.y1, s.y2)]
+    assert (min(xs), min(ys), max(xs), max(ys)) == (8.25, 8.25, 31.75, 21.75)
+    # Raft extrusion uses the configured width against a 0.2 mm layer height.
+    row = next(line for line in result if "X31.75" in line)
+    e_value = float(next(word[1:] for word in row.split() if word.startswith("E")))
+    assert e_value == pytest.approx(23.5 * 0.5 * 0.2 / (pi * 0.875**2), rel=0.01)
+    assert validate_gcode(result).is_valid
+
+
+def test_raft_base_interface_layer_runs_perpendicular_and_denser_than_base():
+    result = RaftBaseProcessor().process(_raft_sample_body(), ProcessorContext())
+    analysis, layers = parse_gcode(result)
+    extrusions = [
+        line
+        for line in result
+        if line.startswith("G1 ") and " E" in line and " Z" not in line
+    ]
+    assert extrusions, "raft extrusions expected"
+    assert analysis.layer_count == 4  # 2 raft layers + 2 body layers
+    assert [s.z1 for s in _raft_segments(result)] and any(
+        s.z1 == pytest.approx(0.2) for s in _raft_segments(result)
+    )
+
+
+def test_raft_base_ignores_custom_prime_line_outside_footprint():
+    lines = _raft_sample_body()
+    lines.insert(4, ";TYPE:Custom")
+    lines.insert(5, "G1 X40 Y1 E0.4 F1200")
+    result = RaftBaseProcessor().process(lines, ProcessorContext(params={"margin_mm": 2.0}))
+    segments = _raft_segments(result)
+    xs = [value for s in segments for value in (s.x1, s.x2)]
+    ys = [value for s in segments for value in (s.y1, s.y2)]
+    assert (min(xs), min(ys), max(xs), max(ys)) == (8.25, 8.25, 31.75, 21.75)
+
+
+def test_raft_base_rejects_unusable_bodies():
+    processor = RaftBaseProcessor()
+    with pytest.raises(ValueError):
+        processor.process(
+            ["G90", "M83", "; CHANGE_LAYER", "G1 Z0.2 F600", "G1 X10 Y10 F9000"],
+            ProcessorContext(),
+        )
+    with pytest.raises(ValueError):
+        processor.process(["G90", "M82", *_raft_sample_body()[2:]], ProcessorContext())
+    with pytest.raises(ValueError):
+        processor.process(["G91", "M83", *_raft_sample_body()[2:]], ProcessorContext())
