@@ -33,11 +33,11 @@ class MotionLimitsProcessor(GCodeProcessor):
             command, words = read_command(line)
             updates: dict[str, float] = {}
             if params.max_feedrate_mm_min is not None and command in MOVES:
-                if (feed := words.get("F", 0)) > params.max_feedrate_mm_min:
+                if words.get("F", 0) > params.max_feedrate_mm_min:
                     updates["F"] = params.max_feedrate_mm_min
             if params.max_accel_mm_s2 is not None and command == "M204":
                 for key in ACCEL_WORDS:
-                    if (value := words.get(key, 0)) > params.max_accel_mm_s2:
+                    if words.get(key, 0) > params.max_accel_mm_s2:
                         updates[key] = params.max_accel_mm_s2
             output.append(edit_words(line, updates))
         return output
