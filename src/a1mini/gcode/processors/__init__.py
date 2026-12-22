@@ -34,6 +34,7 @@ class ProcessorRegistry:
         from .brick_layers import BrickLayersProcessor
         from .direct_gcode import DirectGCodeProcessor
         from .flow_pressure import FlowPressureProcessor
+        from .motion_limits import MotionLimitsProcessor
         from .overhang_tuning import OverhangTuningProcessor
         from .raft_base import RaftBaseProcessor
         from .thermal_gradient import ThermalGradientProcessor
@@ -43,6 +44,7 @@ class ProcessorRegistry:
             BrickLayersProcessor,
             DirectGCodeProcessor,
             FlowPressureProcessor,
+            MotionLimitsProcessor,
             OverhangTuningProcessor,
             RaftBaseProcessor,
             ThermalGradientProcessor,

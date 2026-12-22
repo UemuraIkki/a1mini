@@ -12,6 +12,7 @@ from a1mini.gcode.processors.direct_gcode import (
     generate_temp_tower_sample,
 )
 from a1mini.gcode.processors.flow_pressure import FlowPressureProcessor
+from a1mini.gcode.processors.motion_limits import MotionLimitsProcessor
 from a1mini.gcode.processors.overhang_tuning import OverhangTuningProcessor
 from a1mini.gcode.processors.raft_base import RaftBaseProcessor
 from a1mini.gcode.processors.thermal_gradient import ThermalGradientProcessor
@@ -231,3 +232,38 @@ def test_raft_base_rejects_unusable_bodies():
         processor.process(["G90", "M82", *_raft_sample_body()[2:]], ProcessorContext())
     with pytest.raises(ValueError):
         processor.process(["G91", "M83", *_raft_sample_body()[2:]], ProcessorContext())
+
+
+def test_motion_limits_clamp_travel_feedrates_and_leave_print_moves():
+    lines = [
+        "G1 X10 Y10 E0.5 F1200",
+        "G0 X20 Y20 F42000",
+        "G1 X30 Y30 F12000",
+        "M204 S10000",
+    ]
+    result = MotionLimitsProcessor().process(
+        lines, ProcessorContext(params={"max_feedrate_mm_min": 12000})
+    )
+    assert result == [
+        "G1 X10 Y10 E0.5 F1200",
+        "G0 X20 Y20 F12000",
+        "G1 X30 Y30 F12000",
+        "M204 S10000",
+    ]
+
+
+def test_motion_limits_clamp_acceleration_words_and_keep_low_values():
+    lines = ["M204 S10000", "M204 S6000", "M204 P20000 R10000 T500", "M204 S500"]
+    result = MotionLimitsProcessor().process(
+        lines, ProcessorContext(params={"max_accel_mm_s2": 6000})
+    )
+    assert result == ["M204 S6000", "M204 S6000", "M204 P6000 R6000 T500", "M204 S500"]
+
+
+def test_motion_limits_reject_invalid_bounds_and_registry_exposes_it():
+    processor = MotionLimitsProcessor()
+    with pytest.raises(ValueError):
+        processor.process(["G1 X10"], ProcessorContext(params={"max_feedrate_mm_min": -5}))
+    with pytest.raises(ValueError):
+        processor.process(["G1 X10"], ProcessorContext(params={"max_accel_mm_s2": 0}))
+    assert ProcessorRegistry().get("motion_limits").name == "motion_limits"
