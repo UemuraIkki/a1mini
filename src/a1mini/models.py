@@ -267,3 +267,23 @@ class SDFileEntry(Model):
     path: str
     size_bytes: int = Field(default=0, ge=0)
     is_directory: bool = False
+
+
+CameraKind = Literal["printer", "usb"]
+CameraRecommendedMode = Literal["poll", "stream"]
+
+
+class CameraSource(Model):
+    id: str
+    label: str
+    kind: CameraKind
+    available: bool = True
+    device: str | None = None
+    detail: str = ""
+    recommended_mode: CameraRecommendedMode = "poll"
+    fps: int | None = Field(default=None, ge=1, le=60)
+
+
+class CameraListResponse(Model):
+    default_camera_id: str
+    cameras: list[CameraSource]

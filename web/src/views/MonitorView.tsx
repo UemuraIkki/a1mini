@@ -1,25 +1,62 @@
 import {
   Camera, CircleStop, FolderClosed, Pause, Play, RefreshCw, Timer,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api/client';
-import type { Phase, PrinterStatus, SDFile, SpeedLevel } from '../types';
+import type { CameraListResponse, CameraSource, Phase, PrinterStatus, SDFile, SpeedLevel } from '../types';
 import {
   formatJobTitle, formatNozzleType, formatTime, Modal, Notice, PageTitle, Panel, phaseLabels,
 } from '../ui';
 
 type CameraMode = 'poll' | 'stream' | 'off';
+const CAMERA_VIEW_KEY = 'a1mini-camera-view';
 const phases = ['PREHEATING', 'VIBRATION_CALIBRATION', 'BED_LEVELING', 'FLOW_CALIBRATION', 'PRINTING', 'FINISH'] as const;
 const speedLabels = ['Silent', 'Standard', 'Sport', 'Ludicrous'];
 
-function CameraPanel({ status }: { status: PrinterStatus | null }) {
-  const [mode, setMode] = useState<CameraMode>('poll');
+const fallbackCameras: CameraListResponse = {
+  default_camera_id: 'printer',
+  cameras: [
+    {
+      id: 'printer',
+      label: 'A1 mini Built-in',
+      kind: 'printer',
+      available: true,
+      device: null,
+      detail: '',
+      recommended_mode: 'poll',
+      fps: 1,
+    },
+  ],
+};
+
+function cameraQuery(sourceId: string): string {
+  return `source=${encodeURIComponent(sourceId)}`;
+}
+
+function CameraStageFeed({
+  sourceId,
+  alt,
+  mode,
+  badge,
+  onStateChange,
+}: {
+  sourceId: string;
+  alt: string;
+  mode: CameraMode;
+  badge?: string;
+  onStateChange?: (state: { active: boolean; error: string }) => void;
+}) {
   const [frame, setFrame] = useState('');
   const [error, setError] = useState('');
-  const [snapshotError, setSnapshotError] = useState('');
-  const [snapshotPending, setSnapshotPending] = useState(false);
   const [streamAttempt, setStreamAttempt] = useState(0);
+  const streamImgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    setFrame('');
+    setError('');
+    setStreamAttempt(0);
+  }, [sourceId, mode]);
 
   useEffect(() => {
     if (mode !== 'poll') return;
@@ -29,7 +66,7 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
     const update = async () => {
       const start = Date.now();
       try {
-        const response = await fetch('/api/camera/frame', {
+        const response = await fetch(`/api/camera/frame?${cameraQuery(sourceId)}`, {
           cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         });
@@ -58,7 +95,18 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
       clearTimeout(timer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [mode]);
+  }, [mode, sourceId]);
+
+  useEffect(() => {
+    if (mode !== 'stream') return;
+    const element = streamImgRef.current;
+    return () => {
+      if (element) {
+        element.src = '';
+        element.removeAttribute('src');
+      }
+    };
+  }, [mode, sourceId, streamAttempt]);
 
   useEffect(() => {
     if (mode !== 'stream' || !error) return;
@@ -66,16 +114,130 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
     return () => clearTimeout(retry);
   }, [mode, error, streamAttempt]);
 
+  const image = mode === 'stream'
+    ? `/api/camera/stream?${cameraQuery(sourceId)}&attempt=${streamAttempt}`
+    : mode === 'poll'
+      ? frame
+      : '';
+
+  useEffect(() => {
+    onStateChange?.({ active: Boolean(image && !error && mode !== 'off'), error });
+  }, [image, error, mode, onStateChange]);
+
+  return (
+    <div className="camera-tile">
+      {image && (
+        <img
+          ref={mode === 'stream' ? streamImgRef : undefined}
+          className={mode === 'stream' && error ? 'camera-unavailable' : ''}
+          src={image}
+          alt={alt}
+          onLoad={() => { if (mode === 'stream') setError(''); }}
+          onError={() => { if (mode === 'stream') setError('Camera stream unavailable. Reconnecting…'); }}
+        />
+      )}
+      {badge && <span className="camera-feed-badge mono">{badge}</span>}
+      {(!image || error) && (
+        <div className="camera-empty">
+          <Camera size={22} />
+          <span>{error || (mode === 'off' ? 'Camera paused' : 'Connecting to camera…')}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function readSavedCameraView(): string | null {
+  try {
+    return localStorage.getItem(CAMERA_VIEW_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function CameraPanel({ status }: { status: PrinterStatus | null }) {
+  const [catalog, setCatalog] = useState<CameraListResponse | null>(null);
+  const [selectedView, setSelectedView] = useState<string>('');
+  const [mode, setMode] = useState<CameraMode>('poll');
+  const [feedOnline, setFeedOnline] = useState(false);
+  const [snapshotError, setSnapshotError] = useState('');
+  const [snapshotPending, setSnapshotPending] = useState(false);
+
+  const handlePrimaryState = useCallback((state: { active: boolean; error: string }) => {
+    setFeedOnline(state.active);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.cameras(AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]))
+      .catch(() => fallbackCameras)
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        setCatalog(response);
+        const saved = readSavedCameraView();
+        const availableUsb = response.cameras.find((cam) => cam.kind === 'usb' && cam.available);
+        const printerCam = response.cameras.find((cam) => cam.id === 'printer');
+        const savedValid = Boolean(
+          saved
+          && (
+            (saved === 'dual' && availableUsb && printerCam)
+            || response.cameras.some((cam) => cam.id === saved && cam.available)
+          ),
+        );
+        const initialView = savedValid && saved ? saved : response.default_camera_id;
+        setSelectedView(initialView);
+        const initialCam = response.cameras.find((cam) => cam.id === initialView);
+        setMode(initialView === 'dual' ? 'stream' : (initialCam?.recommended_mode ?? 'poll'));
+      });
+    return () => controller.abort();
+  }, []);
+
+  const cameras = catalog?.cameras ?? [];
+  const unavailableUsb = cameras.filter((cam) => cam.kind === 'usb' && !cam.available);
+  const primaryUsb = cameras.find((cam) => cam.kind === 'usb' && cam.available) ?? null;
+  const printerCamera = cameras.find((cam) => cam.id === 'printer') ?? null;
+  const canDual = Boolean(primaryUsb && printerCamera);
+  const isDual = selectedView === 'dual' && canDual;
+  const activeCamera: CameraSource | null = isDual
+    ? null
+    : cameras.find((cam) => cam.id === selectedView) ?? primaryUsb ?? printerCamera;
+
+  const chooseView = (nextView: string) => {
+    setSelectedView(nextView);
+    setFeedOnline(false);
+    try {
+      localStorage.setItem(CAMERA_VIEW_KEY, nextView);
+    } catch {
+      // Ignore storage errors in private browsing.
+    }
+    if (mode !== 'off') {
+      if (nextView === 'dual') {
+        setMode('stream');
+      } else {
+        const target = cameras.find((cam) => cam.id === nextView);
+        setMode(target?.recommended_mode ?? 'poll');
+      }
+    }
+  };
+
+  const snapshotSourceId = isDual
+    ? (primaryUsb?.id ?? 'printer')
+    : (activeCamera?.id ?? 'printer');
+
   const saveSnapshot = async () => {
     setSnapshotPending(true);
     setSnapshotError('');
     try {
-      const response = await fetch('/api/camera/frame', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const response = await fetch(`/api/camera/frame?${cameraQuery(snapshotSourceId)}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      });
       if (!response.ok) throw new Error('Could not capture snapshot.');
       const url = URL.createObjectURL(await response.blob());
       const download = document.createElement('a');
       download.href = url;
-      download.download = `a1mini-${Date.now()}.jpg`;
+      const prefix = snapshotSourceId === 'printer' ? 'a1mini' : snapshotSourceId;
+      download.download = `${prefix}-${Date.now()}.jpg`;
       download.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
@@ -88,42 +250,112 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
   const spool = status?.external_spool;
   const spoolMaterial = typeof spool?.material === 'string' ? spool.material : '';
   const spoolColor = typeof spool?.color === 'string' && /^#[0-9a-f]{6}$/i.test(spool.color) ? spool.color : undefined;
-  const image = mode === 'stream' ? `/api/camera/stream?attempt=${streamAttempt}` : mode === 'poll' ? frame : '';
   const nozzle = [
     status?.nozzle_diameter_mm != null ? `${status.nozzle_diameter_mm.toFixed(2)} mm` : '',
     formatNozzleType(status?.nozzle_type),
   ].filter(Boolean).join(' · ');
   const phase = status?.phase ?? 'UNKNOWN';
 
+  const panelTag = isDual ? '2× CAM' : activeCamera?.kind === 'usb' ? 'USB CAM' : 'CAM';
+  const panelTitle = isDual
+    ? 'Dual camera view'
+    : activeCamera?.kind === 'usb'
+      ? activeCamera.label
+      : 'Build plate camera';
+  const statusLabel = mode === 'off'
+    ? 'OFF'
+    : isDual
+      ? (mode === 'stream' ? 'LIVE + 1 HZ' : '1 HZ')
+      : mode === 'stream'
+        ? (activeCamera?.kind === 'usb' && activeCamera.fps ? `MJPEG · ${activeCamera.fps} FPS` : 'MJPEG')
+        : '1 HZ';
+
   return (
     <Panel
-      tag="CAM"
-      title="Build plate camera"
+      tag={panelTag}
+      title={panelTitle}
       className="camera-panel"
       right={
         <span className="camera-header-status">
-          <span className={`state-dot ${image && !error ? 'state-online' : ''}`} />
-          {mode === 'off' ? 'OFF' : mode === 'stream' ? 'MJPEG' : '1 HZ'}
+          <span className={`state-dot ${mode !== 'off' && feedOnline ? 'state-online' : ''}`} />
+          {statusLabel}
         </span>
       }
     >
-      <div className="camera-stage">
-        {image && (
-          <img
-            className={mode === 'stream' && error ? 'camera-unavailable' : ''}
-            src={image}
-            alt="A1 mini build plate"
-            onLoad={() => { if (mode === 'stream') setError(''); }}
-            onError={() => { if (mode === 'stream') setError('Camera stream unavailable. Reconnecting…'); }}
+      {unavailableUsb.length > 0 && (
+        <div className="panel-pad camera-notice-wrap">
+          {unavailableUsb.map((cam) => (
+            <Notice key={cam.id} warning>
+              <strong>{cam.label}</strong>
+              <span>{cam.detail || 'Camera unavailable.'}</span>
+            </Notice>
+          ))}
+        </div>
+      )}
+      {isDual && primaryUsb && printerCamera ? (
+        <div className="camera-stage camera-stage-dual">
+          <CameraStageFeed
+            sourceId={primaryUsb.id}
+            alt={primaryUsb.label}
+            mode={mode === 'off' ? 'off' : mode}
+            badge={primaryUsb.label}
+            onStateChange={handlePrimaryState}
           />
-        )}
-        {(!image || error) && (
-          <div className="camera-empty">
-            <Camera size={22} />
-            <span>{error || (mode === 'off' ? 'Camera paused' : 'Connecting to camera…')}</span>
+          <CameraStageFeed
+            sourceId={printerCamera.id}
+            alt="A1 mini build plate"
+            mode={mode === 'off' ? 'off' : 'poll'}
+            badge="A1 mini"
+          />
+        </div>
+      ) : activeCamera ? (
+        <div className="camera-stage">
+          <CameraStageFeed
+            sourceId={activeCamera.id}
+            alt={activeCamera.kind === 'usb' ? activeCamera.label : 'A1 mini build plate'}
+            mode={mode}
+            onStateChange={handlePrimaryState}
+          />
+        </div>
+      ) : (
+        <div className="camera-stage">
+          <div className="camera-tile">
+            <div className="camera-empty">
+              <Camera size={22} />
+              <span>Detecting cameras…</span>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+      {cameras.length > 1 && (
+        <div className="camera-source-bar" role="group" aria-label="Camera source">
+          <div className="segmented">
+            {cameras.map((cam) => (
+              <button
+                key={cam.id}
+                type="button"
+                className="button button-compact"
+                aria-pressed={!isDual && activeCamera?.id === cam.id}
+                disabled={!cam.available}
+                title={!cam.available ? cam.detail : cam.detail || undefined}
+                onClick={() => chooseView(cam.id)}
+              >
+                {cam.id === 'printer' ? 'A1 mini' : cam.label}
+              </button>
+            ))}
+            {canDual && (
+              <button
+                type="button"
+                className="button button-compact"
+                aria-pressed={isDual}
+                onClick={() => chooseView('dual')}
+              >
+                Dual
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="camera-telemetry-bar" aria-label="Hardware telemetry">
         <div className="telemetry-cluster">
           <span className="telemetry-chip telemetry-phase">
@@ -147,16 +379,20 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
           aria-label="Camera refresh mode"
           value={mode}
           onChange={(event) => {
-            setFrame('');
-            setError('');
+            setFeedOnline(false);
             setMode(event.target.value as CameraMode);
           }}
         >
+          <option value="stream">{isDual ? 'Live + 1s poll' : 'MJPEG stream'}</option>
           <option value="poll">Poll · 1s</option>
-          <option value="stream">MJPEG stream</option>
           <option value="off">Camera off</option>
         </select>
-        <button className="button" type="button" onClick={() => void saveSnapshot()} disabled={snapshotPending}>
+        <button
+          className="button"
+          type="button"
+          onClick={() => void saveSnapshot()}
+          disabled={snapshotPending || !activeCamera && !isDual}
+        >
           <Camera size={15} /> Snapshot
         </button>
       </div>

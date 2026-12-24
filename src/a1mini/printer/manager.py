@@ -5,13 +5,19 @@ from contextlib import contextmanager
 from threading import Lock, RLock
 
 from a1mini.config import Mode, Settings
-from a1mini.models import ConnectionDiagnostics, PrinterStatus
+from a1mini.models import (
+    CameraListResponse,
+    CameraSource,
+    ConnectionDiagnostics,
+    PrinterStatus,
+)
 
 from .base import PrinterClient
 from .discovery import diagnose_connection
 from .lan_client import LanPrinterClient
 from .mock_client import MockPrinterClient
 from .trace_runner import MotionTraceRunner
+from .webcam import WebcamManager
 
 
 class PrinterManager:
@@ -28,6 +34,7 @@ class PrinterManager:
         self.command_lock = Lock()
         self.stop_generation = 0
         self.trace_runner = MotionTraceRunner()
+        self.webcam = WebcamManager()
 
     @classmethod
     def shared(cls) -> "PrinterManager":
@@ -72,6 +79,9 @@ class PrinterManager:
         keys = ("mode", "host", "serial", "access_code", "ams_enabled", "data_dir")
         if any(getattr(current, key) != getattr(settings, key) for key in keys):
             self._retire_active()
+        webcam_keys = ("webcam_device", "webcam_resolution", "webcam_fps")
+        if any(getattr(current, key) != getattr(settings, key) for key in webcam_keys):
+            self.webcam.reset()
         return settings
 
     def reload(self, settings: Settings) -> Settings:
@@ -119,6 +129,58 @@ class PrinterManager:
                 return client.test_connection()
             return diagnose_connection(chosen_host, chosen_serial, code)
 
+    def list_cameras(self) -> CameraListResponse:
+        settings = self.settings
+        usb_devices = self.webcam.discover(settings.webcam_device)
+        usb_sources = [
+            CameraSource(
+                id=device.id,
+                label=device.label,
+                kind="usb",
+                available=device.available,
+                device=device.device,
+                detail=(
+                    f"{settings.webcam_resolution.replace('x', '×')} · {settings.webcam_fps} fps"
+                    if device.available
+                    else device.detail
+                ),
+                recommended_mode="stream",
+                fps=settings.webcam_fps,
+            )
+            for device in usb_devices
+        ]
+        printer_source = CameraSource(
+            id="printer",
+            label="A1 mini Built-in",
+            kind="printer",
+            available=True,
+            detail="Mock simulator" if settings.mode == "mock" else "LAN port 6000",
+            recommended_mode="poll",
+            fps=1,
+        )
+        first_available_usb = next((item.id for item in usb_sources if item.available), None)
+        if first_available_usb is not None:
+            return CameraListResponse(
+                default_camera_id=first_available_usb,
+                cameras=[*usb_sources, printer_source],
+            )
+        return CameraListResponse(
+            default_camera_id="printer",
+            cameras=[printer_source, *usb_sources],
+        )
+
+    def capture_camera(self, source: str | None = None) -> bytes:
+        if source in (None, "printer"):
+            with self.session() as (_, client):
+                return client.capture_camera()
+        settings = self.settings
+        return self.webcam.capture_frame(
+            configured_device=settings.webcam_device,
+            resolution=settings.webcam_resolution,
+            fps=settings.webcam_fps,
+            source=source,
+        )
+
     def control(self, action: str, *args) -> PrinterStatus:
         with self.command_lock, self.session() as (_, client):
             if action == "stop":
@@ -128,6 +190,7 @@ class PrinterManager:
 
     def close(self) -> None:
         self.trace_runner.stop()
+        self.webcam.close()
         with self._lock:
             self._closed = True
             self._retire_active()

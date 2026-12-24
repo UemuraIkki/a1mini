@@ -1,8 +1,8 @@
 import type {
-  BuildJobResult, BuildOptions, ConnectionDiagnostics, ConnectionInput, DiscoveredPrinter,
-  PlanarTraceInput, PlanarTracePlan, Preset, PrinterStatus, PrintSummary, ProcessorDefinition,
-  PublicSettings, SampleKind, SDFile, SettingsInput, SlicerInfo, SpeedLevel, TemplatePreview,
-  TextPathsResponse, TextPrintRequest, ToolpathLayer, TraceJobStatus,
+  BuildJobResult, BuildOptions, CameraListResponse, ConnectionDiagnostics, ConnectionInput,
+  DiscoveredPrinter, PlanarTraceInput, PlanarTracePlan, Preset, PrinterStatus, PrintSummary,
+  ProcessorDefinition, PublicSettings, SampleKind, SDFile, SettingsInput, SlicerInfo, SpeedLevel,
+  TemplatePreview, TextPathsResponse, TextPrintRequest, ToolpathLayer, TraceJobStatus,
 } from '../types';
 
 export class ApiError extends Error {
@@ -36,6 +36,7 @@ const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`;
 
 export const api = {
   status: (signal?: AbortSignal) => request<PrinterStatus>('/status', { signal }),
+  cameras: (signal?: AbortSignal) => request<CameraListResponse>('/cameras', { signal }),
   files: (path: string, signal?: AbortSignal) => request<SDFile[]>(`/files?${new URLSearchParams({ path })}`, { signal }),
   motion: (action: 'pause' | 'resume' | 'stop') => request<PrinterStatus>(`/control/${action}`, { method: 'POST' }),
   temperatures: (body: { nozzle_c: number } | { bed_c: number }) =>

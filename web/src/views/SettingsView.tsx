@@ -1,8 +1,11 @@
-import { Check, CircleX, Copy, EthernetPort, Radar, Save } from 'lucide-react';
+import { Check, CircleX, Copy, EthernetPort, Radar, RefreshCw, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api/client';
-import type { ConnectionDiagnostics, ConnectionInput, DiscoveredPrinter, PublicSettings, SlicerInfo } from '../types';
+import type {
+  CameraSource, ConnectionDiagnostics, ConnectionInput, DiscoveredPrinter, PublicSettings,
+  SlicerInfo,
+} from '../types';
 import { Notice, PageTitle, Panel } from '../ui';
 
 const mcpArgs = ['--directory', '/path/to/a1mini', 'run', 'a1mini', 'mcp'];
@@ -53,6 +56,8 @@ export function SettingsView() {
   const [accessCode, setAccessCode] = useState('');
   const [slicer, setSlicer] = useState<SlicerInfo | null>(null);
   const [slicerError, setSlicerError] = useState('');
+  const [usbCameras, setUsbCameras] = useState<CameraSource[]>([]);
+  const [cameraScanBusy, setCameraScanBusy] = useState(false);
   const [diagnostics, setDiagnostics] = useState<ConnectionDiagnostics | null>(null);
   const [discovered, setDiscovered] = useState<DiscoveredPrinter[] | null>(null);
   const [error, setError] = useState('');
@@ -74,8 +79,30 @@ export function SettingsView() {
         if (!controller.signal.aborted) setSlicer(value);
       })
       .catch((cause) => { if (!controller.signal.aborted) setSlicerError(errorMessage(cause)); });
+    void api.cameras(signal)
+      .then((value) => {
+        if (!controller.signal.aborted) {
+          setUsbCameras(value.cameras.filter((cam) => cam.kind === 'usb'));
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUsbCameras([]);
+      });
     return () => controller.abort();
   }, []);
+
+  async function rescanCameras() {
+    if (cameraScanBusy) return;
+    setCameraScanBusy(true);
+    try {
+      const value = await api.cameras();
+      setUsbCameras(value.cameras.filter((cam) => cam.kind === 'usb'));
+    } catch {
+      setUsbCameras([]);
+    } finally {
+      setCameraScanBusy(false);
+    }
+  }
 
   const connection = (): ConnectionInput | null =>
     draft && {
@@ -93,13 +120,22 @@ export function SettingsView() {
     setError('');
     setStatus('');
     try {
-      const value = await api.saveSettings({ ...config, slicer_path: draft.slicer_path.trim() });
+      const value = await api.saveSettings({
+        ...config,
+        slicer_path: draft.slicer_path.trim(),
+        webcam_device: draft.webcam_device.trim(),
+        webcam_resolution: draft.webcam_resolution,
+        webcam_fps: draft.webcam_fps,
+      });
       setSaved(value);
       setDraft(value);
       setAccessCode('');
       setStatus('Settings saved.');
       setSlicerError('');
       void api.slicer().then(setSlicer).catch((cause) => setSlicerError(errorMessage(cause)));
+      void api.cameras()
+        .then((result) => setUsbCameras(result.cameras.filter((cam) => cam.kind === 'usb')))
+        .catch(() => setUsbCameras([]));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -216,6 +252,76 @@ export function SettingsView() {
                         onChange={(event) => setDraft({ ...draft, slicer_path: event.target.value })}
                       />
                     </label>
+                    <div className="form-stack webcam-settings-section">
+                      <div className="webcam-settings-head">
+                        <strong>Host USB webcam</strong>
+                        <button
+                          className="button button-compact"
+                          type="button"
+                          disabled={cameraScanBusy || !!busy}
+                          onClick={() => void rescanCameras()}
+                        >
+                          <RefreshCw size={13} /> {cameraScanBusy ? 'Scanning…' : 'Rescan'}
+                        </button>
+                      </div>
+                      <label>
+                        Camera device
+                        <select
+                          className="mono"
+                          value={draft.webcam_device}
+                          onChange={(event) => setDraft({ ...draft, webcam_device: event.target.value })}
+                        >
+                          <option value="">Auto-detect (Recommended)</option>
+                          {usbCameras.map((cam) => (
+                            cam.device ? (
+                              <option key={cam.id} value={cam.device}>
+                                {cam.label} ({cam.available ? 'Ready' : 'Unavailable'})
+                              </option>
+                            ) : null
+                          ))}
+                          {draft.webcam_device
+                            && draft.webcam_device !== 'off'
+                            && !usbCameras.some((cam) => cam.device === draft.webcam_device) && (
+                              <option value={draft.webcam_device}>Custom: {draft.webcam_device}</option>
+                            )}
+                          <option value="off">Disabled</option>
+                        </select>
+                      </label>
+                      <div className="form-grid">
+                        <label>
+                          Resolution
+                          <select
+                            className="mono"
+                            value={draft.webcam_resolution}
+                            onChange={(event) => setDraft({ ...draft, webcam_resolution: event.target.value })}
+                          >
+                            <option value="1280x720">1280×720</option>
+                            <option value="960x720">960×720</option>
+                            <option value="800x600">800×600</option>
+                            <option value="640x480">640×480</option>
+                          </select>
+                        </label>
+                        <label>
+                          Frame rate
+                          <select
+                            className="mono"
+                            value={draft.webcam_fps}
+                            onChange={(event) => setDraft({ ...draft, webcam_fps: Number(event.target.value) })}
+                          >
+                            <option value={5}>5 fps</option>
+                            <option value={10}>10 fps</option>
+                            <option value={15}>15 fps</option>
+                            <option value={20}>20 fps</option>
+                            <option value={30}>30 fps</option>
+                          </select>
+                        </label>
+                      </div>
+                      <small className="muted">
+                        {usbCameras.length > 0
+                          ? `Detected: ${usbCameras.map((cam) => `${cam.label} (${cam.available ? cam.detail : cam.detail || 'Unavailable'})`).join(', ')}`
+                          : 'No USB webcam detected on this host.'}
+                      </small>
+                    </div>
                     <div>
                       <button className="button button-primary" type="submit" disabled={!!busy}>
                         <Save size={15} /> {busy === 'save' ? 'Saving…' : 'Save settings'}

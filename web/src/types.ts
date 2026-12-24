@@ -193,10 +193,30 @@ export interface PublicSettings {
   access_code: string;
   has_access_code: boolean;
   slicer_path: string;
+  webcam_device: string;
+  webcam_resolution: string;
+  webcam_fps: number;
 }
 
 export type ConnectionInput = Pick<PublicSettings, 'mode' | 'host' | 'serial'> & { access_code?: string };
-export type SettingsInput = ConnectionInput & Pick<PublicSettings, 'slicer_path'>;
+export type SettingsInput = ConnectionInput &
+  Pick<PublicSettings, 'slicer_path' | 'webcam_device' | 'webcam_resolution' | 'webcam_fps'>;
+
+export interface CameraSource {
+  id: string;
+  label: string;
+  kind: 'printer' | 'usb';
+  available: boolean;
+  device: string | null;
+  detail: string;
+  recommended_mode: 'poll' | 'stream';
+  fps: number | null;
+}
+
+export interface CameraListResponse {
+  default_camera_id: string;
+  cameras: CameraSource[];
+}
 
 export interface ConnectionDiagnostics {
   mode: Mode;

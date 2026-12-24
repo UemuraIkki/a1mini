@@ -40,6 +40,7 @@ from a1mini.jobs import (
 from a1mini.models import (
     BedTemp,
     CalibrationConfig,
+    CameraListResponse,
     Model,
     NozzleTemp,
     Preset,
@@ -70,11 +71,17 @@ class SettingsUpdate(Model):
     slicer_path: str | None = None
     ams_enabled: bool | None = None
     access_code: SecretStr | None = None
+    webcam_device: str | None = None
+    webcam_resolution: str | None = None
+    webcam_fps: int | None = Field(default=None, ge=1, le=30)
 
 
 class ConnectionTest(SettingsUpdate):
     slicer_path: None = None
     ams_enabled: None = None
+    webcam_device: None = None
+    webcam_resolution: None = None
+    webcam_fps: None = None
 
 
 class BuildOptions(Model):
@@ -203,9 +210,8 @@ def _status(manager: PrinterManager):
         return client.get_status()
 
 
-def _camera(manager: PrinterManager) -> bytes:
-    with manager.session() as (_, client):
-        return client.capture_camera()
+def _camera(manager: PrinterManager, source: str | None = None) -> bytes:
+    return manager.capture_camera(source)
 
 
 @router.get("/health")
@@ -241,33 +247,86 @@ async def status_socket(websocket: WebSocket):
         return
 
 
+@router.get("/cameras")
+def cameras(manager: Manager) -> CameraListResponse:
+    return manager.list_cameras()
+
+
 @router.get("/camera/frame")
-def camera_frame(manager: Manager):
-    return Response(_camera(manager), media_type="image/jpeg", headers=NO_CACHE)
+def camera_frame(manager: Manager, source: str | None = None):
+    try:
+        frame = _camera(manager, source)
+    except KeyError:
+        raise HTTPException(404, "Unknown camera source") from None
+    return Response(frame, media_type="image/jpeg", headers=NO_CACHE)
 
 
 @router.get("/camera/stream")
-async def camera_stream(request: Request, manager: Manager):
-    first = await run_in_threadpool(_camera, manager)
+async def camera_stream(request: Request, manager: Manager, source: str | None = None):
+    if source in (None, "printer"):
+        first = await run_in_threadpool(_camera, manager, source)
 
-    async def frames() -> AsyncIterator[bytes]:
+        async def poll_frames() -> AsyncIterator[bytes]:
+            frame = first
+            while not await request.is_disconnected():
+                yield (
+                    b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                    + str(len(frame)).encode()
+                    + b"\r\n\r\n"
+                    + frame
+                    + b"\r\n"
+                )
+                await asyncio.sleep(1)
+                try:
+                    frame = await run_in_threadpool(_camera, manager, source)
+                except (ConnectionError, OSError, ValueError):
+                    break
+
+        return StreamingResponse(
+            poll_frames(),
+            media_type="multipart/x-mixed-replace; boundary=frame",
+            headers=NO_CACHE,
+        )
+
+    settings = manager.settings
+    try:
+        stream = manager.webcam.get_stream(
+            configured_device=settings.webcam_device,
+            resolution=settings.webcam_resolution,
+            fps=settings.webcam_fps,
+            source=source,
+        )
+    except KeyError:
+        raise HTTPException(404, "Unknown camera source") from None
+
+    stream.acquire_consumer()
+    try:
+        first_seq, first = await run_in_threadpool(stream.wait_next_frame, 0, 8.0)
+    except BaseException:
+        stream.release_consumer()
+        raise
+
+    async def live_frames() -> AsyncIterator[bytes]:
+        seq = first_seq
         frame = first
-        while not await request.is_disconnected():
-            yield (
-                b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                + str(len(frame)).encode()
-                + b"\r\n\r\n"
-                + frame
-                + b"\r\n"
-            )
-            await asyncio.sleep(1)
-            try:
-                frame = await run_in_threadpool(_camera, manager)
-            except (ConnectionError, OSError, ValueError):
-                break
+        try:
+            while not await request.is_disconnected():
+                yield (
+                    b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                    + str(len(frame)).encode()
+                    + b"\r\n\r\n"
+                    + frame
+                    + b"\r\n"
+                )
+                try:
+                    seq, frame = await run_in_threadpool(stream.wait_next_frame, seq, 5.0)
+                except (ConnectionError, OSError, ValueError, TimeoutError):
+                    break
+        finally:
+            stream.release_consumer()
 
     return StreamingResponse(
-        frames(),
+        live_frames(),
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers=NO_CACHE,
     )

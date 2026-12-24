@@ -98,10 +98,13 @@ def create_mcp_server(*, manager: PrinterManager | None = None) -> MCPServer:
 
     @server.tool(structured_output=False)
     @_tool_errors
-    def capture_camera(return_image: bool = False) -> CallToolResult:
-        """Save the latest JPEG and return its path, dimensions, and capture time."""
-        with printer.session() as (settings, client):
-            frame = client.capture_camera()
+    def capture_camera(return_image: bool = False, source: str = "printer") -> CallToolResult:
+        """Save the latest JPEG from the printer or USB webcam and return its metadata."""
+        settings = printer.settings
+        try:
+            frame = printer.capture_camera(source)
+        except KeyError:
+            raise ToolError("Unknown camera source") from None
         with PillowImage.open(BytesIO(frame)) as jpeg:
             width, height = jpeg.size
         path = settings.output_dir / "camera" / "latest.jpg"

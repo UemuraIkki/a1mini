@@ -9,8 +9,18 @@ from tempfile import NamedTemporaryFile
 from typing import Annotated, ClassVar, Literal, Self
 
 from dotenv.parser import parse_stream
-from pydantic import BaseModel, BeforeValidator, Field, PrivateAttr, SecretStr, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    ValidationError,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from a1mini.printer.webcam import parse_resolution, validate_webcam_device
 
 BUILD_VOLUME_X = 180.0
 BUILD_VOLUME_Y = 180.0
@@ -67,6 +77,20 @@ class PublicSettings(BaseModel):
     data_dir: Path
     slicer_path: str
     ams_enabled: bool
+    webcam_device: str
+    webcam_resolution: str
+    webcam_fps: int
+
+    @field_validator("webcam_device")
+    @classmethod
+    def _check_webcam_device(cls, value: str) -> str:
+        return validate_webcam_device(value)
+
+    @field_validator("webcam_resolution")
+    @classmethod
+    def _check_webcam_resolution(cls, value: str) -> str:
+        width, height = parse_resolution(value)
+        return f"{width}x{height}"
 
 
 class Settings(BaseSettings):
@@ -77,7 +101,17 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
     persisted_fields: ClassVar[frozenset[str]] = frozenset(
-        {"mode", "host", "serial", "output_dir", "slicer_path", "ams_enabled"}
+        {
+            "mode",
+            "host",
+            "serial",
+            "output_dir",
+            "slicer_path",
+            "ams_enabled",
+            "webcam_device",
+            "webcam_resolution",
+            "webcam_fps",
+        }
     )
 
     mode: Mode = "mock"
@@ -88,6 +122,20 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     slicer_path: str = ""
     ams_enabled: bool = AMS_ENABLED_DEFAULT
+    webcam_device: str = ""
+    webcam_resolution: str = "1280x720"
+    webcam_fps: int = Field(default=15, ge=1, le=30)
+
+    @field_validator("webcam_device")
+    @classmethod
+    def _check_webcam_device(cls, value: str) -> str:
+        return validate_webcam_device(value)
+
+    @field_validator("webcam_resolution")
+    @classmethod
+    def _check_webcam_resolution(cls, value: str) -> str:
+        width, height = parse_resolution(value)
+        return f"{width}x{height}"
 
     _dotenv_path: Path = PrivateAttr(default_factory=lambda: Path(".env").absolute())
 
