@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api/client';
 import type {
   CameraSource, ConnectionDiagnostics, ConnectionInput, DiscoveredPrinter, PublicSettings,
-  SlicerInfo,
+  SlicerInfo, WebcamRotation,
 } from '../types';
 import { Notice, PageTitle, Panel } from '../ui';
 
@@ -126,6 +126,7 @@ export function SettingsView() {
         webcam_device: draft.webcam_device.trim(),
         webcam_resolution: draft.webcam_resolution,
         webcam_fps: draft.webcam_fps,
+        webcam_rotation: draft.webcam_rotation,
       });
       setSaved(value);
       setDraft(value);
@@ -287,7 +288,7 @@ export function SettingsView() {
                           <option value="off">Disabled</option>
                         </select>
                       </label>
-                      <div className="form-grid">
+                      <div className="form-grid form-grid-3">
                         <label>
                           Resolution
                           <select
@@ -313,6 +314,19 @@ export function SettingsView() {
                             <option value={15}>15 fps</option>
                             <option value={20}>20 fps</option>
                             <option value={30}>30 fps</option>
+                          </select>
+                        </label>
+                        <label>
+                          Rotation
+                          <select
+                            className="mono"
+                            value={draft.webcam_rotation}
+                            onChange={(event) => setDraft({ ...draft, webcam_rotation: Number(event.target.value) as WebcamRotation })}
+                          >
+                            <option value={0}>0°</option>
+                            <option value={90}>90°</option>
+                            <option value={180}>180°</option>
+                            <option value={270}>270°</option>
                           </select>
                         </label>
                       </div>

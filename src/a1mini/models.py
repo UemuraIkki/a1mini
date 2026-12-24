@@ -282,6 +282,7 @@ class CameraSource(Model):
     detail: str = ""
     recommended_mode: CameraRecommendedMode = "poll"
     fps: int | None = Field(default=None, ge=1, le=60)
+    rotation: int = 0
 
 
 class CameraListResponse(Model):

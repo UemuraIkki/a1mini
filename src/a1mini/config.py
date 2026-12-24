@@ -20,7 +20,11 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from a1mini.printer.webcam import parse_resolution, validate_webcam_device
+from a1mini.printer.webcam import (
+    parse_resolution,
+    validate_webcam_device,
+    validate_webcam_rotation,
+)
 
 BUILD_VOLUME_X = 180.0
 BUILD_VOLUME_Y = 180.0
@@ -80,6 +84,7 @@ class PublicSettings(BaseModel):
     webcam_device: str
     webcam_resolution: str
     webcam_fps: int
+    webcam_rotation: int
 
     @field_validator("webcam_device")
     @classmethod
@@ -91,6 +96,11 @@ class PublicSettings(BaseModel):
     def _check_webcam_resolution(cls, value: str) -> str:
         width, height = parse_resolution(value)
         return f"{width}x{height}"
+
+    @field_validator("webcam_rotation")
+    @classmethod
+    def _check_webcam_rotation(cls, value: int) -> int:
+        return validate_webcam_rotation(value)
 
 
 class Settings(BaseSettings):
@@ -111,6 +121,7 @@ class Settings(BaseSettings):
             "webcam_device",
             "webcam_resolution",
             "webcam_fps",
+            "webcam_rotation",
         }
     )
 
@@ -125,6 +136,7 @@ class Settings(BaseSettings):
     webcam_device: str = ""
     webcam_resolution: str = "1280x720"
     webcam_fps: int = Field(default=15, ge=1, le=30)
+    webcam_rotation: int = 0
 
     @field_validator("webcam_device")
     @classmethod
@@ -136,6 +148,11 @@ class Settings(BaseSettings):
     def _check_webcam_resolution(cls, value: str) -> str:
         width, height = parse_resolution(value)
         return f"{width}x{height}"
+
+    @field_validator("webcam_rotation")
+    @classmethod
+    def _check_webcam_rotation(cls, value: int) -> int:
+        return validate_webcam_rotation(value)
 
     _dotenv_path: Path = PrivateAttr(default_factory=lambda: Path(".env").absolute())
 

@@ -79,7 +79,7 @@ class PrinterManager:
         keys = ("mode", "host", "serial", "access_code", "ams_enabled", "data_dir")
         if any(getattr(current, key) != getattr(settings, key) for key in keys):
             self._retire_active()
-        webcam_keys = ("webcam_device", "webcam_resolution", "webcam_fps")
+        webcam_keys = ("webcam_device", "webcam_resolution", "webcam_fps", "webcam_rotation")
         if any(getattr(current, key) != getattr(settings, key) for key in webcam_keys):
             self.webcam.reset()
         return settings
@@ -132,6 +132,7 @@ class PrinterManager:
     def list_cameras(self) -> CameraListResponse:
         settings = self.settings
         usb_devices = self.webcam.discover(settings.webcam_device)
+        rotation_suffix = f" · {settings.webcam_rotation}°" if settings.webcam_rotation else ""
         usb_sources = [
             CameraSource(
                 id=device.id,
@@ -140,12 +141,14 @@ class PrinterManager:
                 available=device.available,
                 device=device.device,
                 detail=(
-                    f"{settings.webcam_resolution.replace('x', '×')} · {settings.webcam_fps} fps"
+                    f"{settings.webcam_resolution.replace('x', '×')} · "
+                    f"{settings.webcam_fps} fps{rotation_suffix}"
                     if device.available
                     else device.detail
                 ),
                 recommended_mode="stream",
                 fps=settings.webcam_fps,
+                rotation=settings.webcam_rotation,
             )
             for device in usb_devices
         ]
@@ -179,6 +182,7 @@ class PrinterManager:
             resolution=settings.webcam_resolution,
             fps=settings.webcam_fps,
             source=source,
+            rotation=settings.webcam_rotation,
         )
 
     def control(self, action: str, *args) -> PrinterStatus:

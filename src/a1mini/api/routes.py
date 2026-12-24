@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
@@ -74,6 +74,7 @@ class SettingsUpdate(Model):
     webcam_device: str | None = None
     webcam_resolution: str | None = None
     webcam_fps: int | None = Field(default=None, ge=1, le=30)
+    webcam_rotation: Literal[0, 90, 180, 270] | None = None
 
 
 class ConnectionTest(SettingsUpdate):
@@ -82,6 +83,7 @@ class ConnectionTest(SettingsUpdate):
     webcam_device: None = None
     webcam_resolution: None = None
     webcam_fps: None = None
+    webcam_rotation: None = None
 
 
 class BuildOptions(Model):
@@ -295,6 +297,7 @@ async def camera_stream(request: Request, manager: Manager, source: str | None =
             resolution=settings.webcam_resolution,
             fps=settings.webcam_fps,
             source=source,
+            rotation=settings.webcam_rotation,
         )
     except KeyError:
         raise HTTPException(404, "Unknown camera source") from None

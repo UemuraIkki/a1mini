@@ -1,10 +1,12 @@
 import {
-  Camera, CircleStop, FolderClosed, Pause, Play, RefreshCw, Timer,
+  Camera, CircleStop, FolderClosed, Pause, Play, RefreshCw, RotateCw, Timer,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api/client';
-import type { CameraListResponse, CameraSource, Phase, PrinterStatus, SDFile, SpeedLevel } from '../types';
+import type {
+  CameraListResponse, CameraSource, Phase, PrinterStatus, SDFile, SpeedLevel, WebcamRotation,
+} from '../types';
 import {
   formatJobTitle, formatNozzleType, formatTime, Modal, Notice, PageTitle, Panel, phaseLabels,
 } from '../ui';
@@ -39,12 +41,14 @@ function CameraStageFeed({
   alt,
   mode,
   badge,
+  streamVersion = 0,
   onStateChange,
 }: {
   sourceId: string;
   alt: string;
   mode: CameraMode;
   badge?: string;
+  streamVersion?: number;
   onStateChange?: (state: { active: boolean; error: string }) => void;
 }) {
   const [frame, setFrame] = useState('');
@@ -56,7 +60,7 @@ function CameraStageFeed({
     setFrame('');
     setError('');
     setStreamAttempt(0);
-  }, [sourceId, mode]);
+  }, [sourceId, mode, streamVersion]);
 
   useEffect(() => {
     if (mode !== 'poll') return;
@@ -95,7 +99,7 @@ function CameraStageFeed({
       clearTimeout(timer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [mode, sourceId]);
+  }, [mode, sourceId, streamVersion]);
 
   useEffect(() => {
     if (mode !== 'stream') return;
@@ -106,7 +110,7 @@ function CameraStageFeed({
         element.removeAttribute('src');
       }
     };
-  }, [mode, sourceId, streamAttempt]);
+  }, [mode, sourceId, streamAttempt, streamVersion]);
 
   useEffect(() => {
     if (mode !== 'stream' || !error) return;
@@ -115,7 +119,7 @@ function CameraStageFeed({
   }, [mode, error, streamAttempt]);
 
   const image = mode === 'stream'
-    ? `/api/camera/stream?${cameraQuery(sourceId)}&attempt=${streamAttempt}`
+    ? `/api/camera/stream?${cameraQuery(sourceId)}&v=${streamVersion}&attempt=${streamAttempt}`
     : mode === 'poll'
       ? frame
       : '';
@@ -162,6 +166,9 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
   const [feedOnline, setFeedOnline] = useState(false);
   const [snapshotError, setSnapshotError] = useState('');
   const [snapshotPending, setSnapshotPending] = useState(false);
+  const [usbRotation, setUsbRotation] = useState<WebcamRotation>(0);
+  const [flipPending, setFlipPending] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
 
   const handlePrimaryState = useCallback((state: { active: boolean; error: string }) => {
     setFeedOnline(state.active);
@@ -176,6 +183,11 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
         setCatalog(response);
         const saved = readSavedCameraView();
         const availableUsb = response.cameras.find((cam) => cam.kind === 'usb' && cam.available);
+        if (availableUsb?.rotation === 90 || availableUsb?.rotation === 180 || availableUsb?.rotation === 270) {
+          setUsbRotation(availableUsb.rotation);
+        } else {
+          setUsbRotation(0);
+        }
         const printerCam = response.cameras.find((cam) => cam.id === 'printer');
         const savedValid = Boolean(
           saved
@@ -247,6 +259,23 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
     }
   };
 
+  const toggleFlip180 = async () => {
+    if (flipPending) return;
+    const nextRotation: WebcamRotation = usbRotation === 180 ? 0 : 180;
+    setFlipPending(true);
+    setSnapshotError('');
+    try {
+      const updated = await api.saveSettings({ webcam_rotation: nextRotation });
+      setUsbRotation(updated.webcam_rotation);
+      setFeedOnline(false);
+      setStreamVersion((value) => value + 1);
+    } catch (cause) {
+      setSnapshotError(errorMessage(cause));
+    } finally {
+      setFlipPending(false);
+    }
+  };
+
   const spool = status?.external_spool;
   const spoolMaterial = typeof spool?.material === 'string' ? spool.material : '';
   const spoolColor = typeof spool?.color === 'string' && /^#[0-9a-f]{6}$/i.test(spool.color) ? spool.color : undefined;
@@ -299,6 +328,7 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
             alt={primaryUsb.label}
             mode={mode === 'off' ? 'off' : mode}
             badge={primaryUsb.label}
+            streamVersion={streamVersion}
             onStateChange={handlePrimaryState}
           />
           <CameraStageFeed
@@ -314,6 +344,7 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
             sourceId={activeCamera.id}
             alt={activeCamera.kind === 'usb' ? activeCamera.label : 'A1 mini build plate'}
             mode={mode}
+            streamVersion={activeCamera.kind === 'usb' ? streamVersion : 0}
             onStateChange={handlePrimaryState}
           />
         </div>
@@ -387,14 +418,28 @@ function CameraPanel({ status }: { status: PrinterStatus | null }) {
           <option value="poll">Poll · 1s</option>
           <option value="off">Camera off</option>
         </select>
-        <button
-          className="button"
-          type="button"
-          onClick={() => void saveSnapshot()}
-          disabled={snapshotPending || !activeCamera && !isDual}
-        >
-          <Camera size={15} /> Snapshot
-        </button>
+        <div className="camera-control-actions">
+          {primaryUsb && (isDual || activeCamera?.kind === 'usb') && (
+            <button
+              className="button"
+              type="button"
+              aria-pressed={usbRotation === 180}
+              title="Flip USB camera 180°"
+              onClick={() => void toggleFlip180()}
+              disabled={flipPending}
+            >
+              <RotateCw size={15} /> 180°
+            </button>
+          )}
+          <button
+            className="button"
+            type="button"
+            onClick={() => void saveSnapshot()}
+            disabled={snapshotPending || (!activeCamera && !isDual)}
+          >
+            <Camera size={15} /> Snapshot
+          </button>
+        </div>
       </div>
       {snapshotError && <div className="panel-pad"><Notice>{snapshotError}</Notice></div>}
     </Panel>

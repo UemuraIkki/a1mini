@@ -81,7 +81,7 @@ export const api = {
     }, 'POST', signal),
   ),
   settings: (signal?: AbortSignal) => request<PublicSettings>('/settings', { signal }),
-  saveSettings: (body: SettingsInput) => request<PublicSettings>('/settings', json(body, 'PUT')),
+  saveSettings: (body: Partial<SettingsInput>) => request<PublicSettings>('/settings', json(body, 'PUT')),
   connectionTest: (body: ConnectionInput) => request<ConnectionDiagnostics>('/connection/test', json(body)),
   discover: () => request<DiscoveredPrinter[]>('/connection/discover'),
   slicer: (signal?: AbortSignal) => request<SlicerInfo>('/slicer/info', { signal }),

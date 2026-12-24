@@ -470,6 +470,14 @@ textarea { resize: vertical; font-family: inherit; }
 
 .camera-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 14px; }
 .camera-controls select { width: auto; min-width: 142px; }
+.camera-control-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.camera-control-actions button[aria-pressed="true"],
+.camera-control-actions button[aria-pressed="true"]:hover:not(:disabled),
+.camera-control-actions button[aria-pressed="true"]:active:not(:disabled) {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
 
 .progress-body { display: grid; gap: 10px; }
 .progress-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }

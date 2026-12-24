@@ -186,6 +186,8 @@ export interface PrintSummary {
   report: ValidationReport;
 }
 
+export type WebcamRotation = 0 | 90 | 180 | 270;
+
 export interface PublicSettings {
   mode: Mode;
   host: string;
@@ -196,11 +198,12 @@ export interface PublicSettings {
   webcam_device: string;
   webcam_resolution: string;
   webcam_fps: number;
+  webcam_rotation: WebcamRotation;
 }
 
 export type ConnectionInput = Pick<PublicSettings, 'mode' | 'host' | 'serial'> & { access_code?: string };
 export type SettingsInput = ConnectionInput &
-  Pick<PublicSettings, 'slicer_path' | 'webcam_device' | 'webcam_resolution' | 'webcam_fps'>;
+  Pick<PublicSettings, 'slicer_path' | 'webcam_device' | 'webcam_resolution' | 'webcam_fps' | 'webcam_rotation'>;
 
 export interface CameraSource {
   id: string;
@@ -211,6 +214,7 @@ export interface CameraSource {
   detail: string;
   recommended_mode: 'poll' | 'stream';
   fps: number | null;
+  rotation?: number;
 }
 
 export interface CameraListResponse {

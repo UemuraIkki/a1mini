@@ -25,11 +25,13 @@ from a1mini.printer.webcam import (
     WebcamDevice,
     WebcamManager,
     WebcamStream,
+    _pipeline_commands,
     discover_usb_cameras,
     ensure_jpeg_huffman_tables,
     iter_multipart_jpeg_frames,
     parse_resolution,
     validate_webcam_device,
+    validate_webcam_rotation,
 )
 
 
@@ -108,6 +110,30 @@ def test_validate_device_and_resolution():
     for bad_res in ("1280", "100x100", "9999x1080"):
         with pytest.raises(ValueError):
             parse_resolution(bad_res)
+    for valid_rot in (0, 90, 180, 270):
+        assert validate_webcam_rotation(valid_rot) == valid_rot
+    for bad_rot in (45, -90, 360, True):
+        with pytest.raises(ValueError):
+            validate_webcam_rotation(bad_rot)
+
+
+def test_pipeline_commands_rotation(monkeypatch):
+    bins = {"gst-launch-1.0": "/usr/bin/gst-launch-1.0", "ffmpeg": "/usr/bin/ffmpeg"}
+    monkeypatch.setattr(webcam.shutil, "which", lambda name: bins.get(name))
+
+    normal = _pipeline_commands("/dev/video0", 1280, 720, 15, rotation=0)
+    assert "videoflip" not in normal[0]
+    assert "jpegparse" in normal[0]
+    assert "copy" in normal[-1]
+
+    flipped = _pipeline_commands("/dev/video0", 1280, 720, 15, rotation=180)
+    assert "jpegdec" in flipped[0]
+    assert "videoflip" in flipped[0]
+    assert "method=rotate-180" in flipped[0]
+    assert "jpegenc" in flipped[0]
+    assert "videoflip" in flipped[2]
+    assert "method=rotate-180" in flipped[2]
+    assert "-vf" in flipped[-1] and "hflip,vflip" in flipped[-1]
 
 
 def test_ensure_jpeg_huffman_tables_noop_and_injection():
@@ -333,7 +359,15 @@ def test_webcam_api_settings_and_mcp(tmp_path, monkeypatch):
     fake_stream = _FakeStream()
     orig_get_stream = WebcamManager.get_stream
 
-    def fake_get_stream(self, *, configured_device: str, resolution: str, fps: int, source: str):
+    def fake_get_stream(
+        self,
+        *,
+        configured_device: str,
+        resolution: str,
+        fps: int,
+        source: str,
+        rotation: int = 0,
+    ):
         self.resolve(configured_device, source)
         return fake_stream
 
@@ -384,6 +418,7 @@ def test_webcam_api_settings_and_mcp(tmp_path, monkeypatch):
                 "webcam_device": "/dev/video0",
                 "webcam_resolution": "640x480",
                 "webcam_fps": 20,
+                "webcam_rotation": 180,
             },
         )
         assert saved.status_code == 200
@@ -391,16 +426,24 @@ def test_webcam_api_settings_and_mcp(tmp_path, monkeypatch):
         assert data["webcam_device"] == "/dev/video0"
         assert data["webcam_resolution"] == "640x480"
         assert data["webcam_fps"] == 20
+        assert data["webcam_rotation"] == 180
+
+        rotated_catalog = client.get("/api/cameras").json()
+        assert rotated_catalog["cameras"][0]["rotation"] == 180
+        assert "180°" in rotated_catalog["cameras"][0]["detail"]
 
         for bad_device in ("../etc/passwd", "/etc/hosts", "foo;rm"):
             resp = client.put("/api/settings", json={"webcam_device": bad_device})
             assert resp.status_code == 422
+
+        assert client.put("/api/settings", json={"webcam_rotation": 45}).status_code == 422
 
         # ConnectionTest must reject webcam fields.
         assert (
             client.post("/api/connection/test", json={"webcam_device": "/dev/video0"}).status_code
             == 422
         )
+        assert client.post("/api/connection/test", json={"webcam_rotation": 180}).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -423,7 +466,14 @@ async def test_mcp_capture_camera_supports_usb_source(tmp_path):
     manager = PrinterManager(settings)
     server = create_mcp_server(manager=manager)
     try:
-        def fake_capture(*, configured_device: str, resolution: str, fps: int, source: str):
+        def fake_capture(
+            *,
+            configured_device: str,
+            resolution: str,
+            fps: int,
+            source: str,
+            rotation: int = 0,
+        ):
             manager.webcam.resolve(configured_device, source)
             return usb_frame
 

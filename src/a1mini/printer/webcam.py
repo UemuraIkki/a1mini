@@ -20,6 +20,17 @@ from typing import BinaryIO
 
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 WEBCAM_BOUNDARY = "a1benchframe"
+VALID_ROTATIONS = (0, 90, 180, 270)
+_GST_FLIP_METHOD: dict[int, str] = {
+    90: "clockwise",
+    180: "rotate-180",
+    270: "counterclockwise",
+}
+_FFMPEG_ROTATE_VF: dict[int, str] = {
+    90: "transpose=1",
+    180: "hflip,vflip",
+    270: "transpose=2",
+}
 
 _DEVICE_RE = re.compile(r"^/dev/(?:video\d+|v4l/by-(?:id|path)/[A-Za-z0-9._:+@-]+)$")
 _RESOLUTION_RE = re.compile(r"^(\d{3,4})x(\d{3,4})$")
@@ -121,6 +132,13 @@ def parse_resolution(value: str) -> tuple[int, int]:
     if not (160 <= width <= 3840 and 120 <= height <= 2160):
         raise ValueError("Webcam resolution must be within 160x120 to 3840x2160")
     return width, height
+
+
+def validate_webcam_rotation(value: int) -> int:
+    """Validate webcam rotation angle in degrees (0, 90, 180, or 270)."""
+    if isinstance(value, bool) or value not in VALID_ROTATIONS:
+        raise ValueError("Webcam rotation must be 0, 90, 180, or 270")
+    return int(value)
 
 
 def ensure_jpeg_huffman_tables(frame: bytes) -> bytes:
@@ -448,10 +466,35 @@ def discover_usb_cameras(
     return devices
 
 
-def _pipeline_commands(device: str, width: int, height: int, fps: int) -> list[list[str]]:
+def _pipeline_commands(
+    device: str,
+    width: int,
+    height: int,
+    fps: int,
+    rotation: int = 0,
+) -> list[list[str]]:
+    angle = validate_webcam_rotation(rotation)
+    flip_method = _GST_FLIP_METHOD.get(angle)
+    ffmpeg_vf = _FFMPEG_ROTATE_VF.get(angle)
     commands: list[list[str]] = []
     gst = shutil.which("gst-launch-1.0")
     if gst:
+        jpeg_tail = (
+            [
+                "jpegparse",
+                "!",
+                "jpegdec",
+                "!",
+                "videoflip",
+                f"method={flip_method}",
+                "!",
+                "jpegenc",
+                "quality=85",
+            ]
+            if flip_method
+            else ["jpegparse"]
+        )
+        raw_flip = ["videoflip", f"method={flip_method}", "!"] if flip_method else []
         commands.append(
             [
                 gst,
@@ -461,7 +504,7 @@ def _pipeline_commands(device: str, width: int, height: int, fps: int) -> list[l
                 "!",
                 f"image/jpeg,width={width},height={height},framerate={fps}/1",
                 "!",
-                "jpegparse",
+                *jpeg_tail,
                 "!",
                 "multipartmux",
                 f"boundary={WEBCAM_BOUNDARY}",
@@ -479,7 +522,7 @@ def _pipeline_commands(device: str, width: int, height: int, fps: int) -> list[l
                 "!",
                 "image/jpeg",
                 "!",
-                "jpegparse",
+                *jpeg_tail,
                 "!",
                 "multipartmux",
                 f"boundary={WEBCAM_BOUNDARY}",
@@ -505,6 +548,7 @@ def _pipeline_commands(device: str, width: int, height: int, fps: int) -> list[l
                 "!",
                 f"video/x-raw,framerate={fps}/1",
                 "!",
+                *raw_flip,
                 "jpegenc",
                 "quality=85",
                 "!",
@@ -517,6 +561,9 @@ def _pipeline_commands(device: str, width: int, height: int, fps: int) -> list[l
         )
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg:
+        codec_args = (
+            ["-vf", ffmpeg_vf, "-c:v", "mjpeg", "-q:v", "5"] if ffmpeg_vf else ["-c:v", "copy"]
+        )
         commands.append(
             [
                 ffmpeg,
@@ -533,8 +580,7 @@ def _pipeline_commands(device: str, width: int, height: int, fps: int) -> list[l
                 str(fps),
                 "-i",
                 device,
-                "-c:v",
-                "copy",
+                *codec_args,
                 "-f",
                 "mpjpeg",
                 "-boundary_tag",
@@ -589,6 +635,7 @@ class WebcamStream:
         resolution: str = "1280x720",
         fps: int = 15,
         *,
+        rotation: int = 0,
         idle_timeout: float = 30.0,
     ):
         self.device = validate_webcam_device(device)
@@ -596,6 +643,7 @@ class WebcamStream:
             raise ValueError("WebcamStream requires a concrete V4L2 device path")
         self.width, self.height = parse_resolution(resolution)
         self.fps = fps
+        self.rotation = validate_webcam_rotation(rotation)
         self.idle_timeout = idle_timeout
 
         self._cond = Condition()
@@ -639,7 +687,7 @@ class WebcamStream:
             return self._active_consumers == 0 and idle >= self.idle_timeout
 
     def _run(self) -> None:
-        commands = _pipeline_commands(self.device, self.width, self.height, self.fps)
+        commands = _pipeline_commands(self.device, self.width, self.height, self.fps, self.rotation)
         last_error = "No webcam capture backend (gst-launch-1.0 or ffmpeg) is installed"
         if commands:
             for command in commands:
@@ -805,7 +853,9 @@ class WebcamManager:
         resolution: str,
         fps: int,
         source: str,
+        rotation: int = 0,
     ) -> WebcamStream:
+        angle = validate_webcam_rotation(rotation)
         device = self.resolve(configured_device, source)
         with self._lock:
             stream = self._streams.get(device.device)
@@ -814,12 +864,14 @@ class WebcamManager:
                 or stream.is_closed
                 or f"{stream.width}x{stream.height}" != resolution.strip()
                 or stream.fps != fps
+                or stream.rotation != angle
             ):
                 old = stream
                 stream = WebcamStream(
                     device.device,
                     resolution,
                     fps,
+                    rotation=angle,
                     idle_timeout=self._idle_timeout,
                 )
                 self._streams[device.device] = stream
@@ -836,6 +888,7 @@ class WebcamManager:
         resolution: str,
         fps: int,
         source: str,
+        rotation: int = 0,
         timeout: float = 8.0,
     ) -> bytes:
         stream = self.get_stream(
@@ -843,6 +896,7 @@ class WebcamManager:
             resolution=resolution,
             fps=fps,
             source=source,
+            rotation=rotation,
         )
         return stream.capture_frame(timeout=timeout)
 
