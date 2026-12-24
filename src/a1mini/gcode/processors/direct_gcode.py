@@ -1,5 +1,6 @@
 """Normalize direct/sliced G-code and generate small sample prints."""
 
+import re
 from math import cos, hypot, pi, sin, tau
 
 from pydantic import Field
@@ -84,6 +85,25 @@ def unwrap_stock_sections(lines: list[str]) -> list[str]:
     ]
 
 
+HEATER_COMMANDS = frozenset({"M104", "M109", "M140", "M190"})
+STANDALONE_FLAG = re.compile(r"(?<=\s)M(?:\s+|$)")
+
+
+def normalize_heater_line(line: str) -> str:
+    """Drop newer Bambu Studio's bare flag word on heater transitions.
+
+    Current Bambu Studio emits layer-two heater changes as ``M104 M S220``;
+    the stray ``M`` has no heater meaning and fails the unambiguous-target
+    safety check, so remove it while keeping every real parameter.
+    """
+    code, separator, comment = line.partition(";")
+    command, _ = read_command(code)
+    if command not in HEATER_COMMANDS or not STANDALONE_FLAG.search(code):
+        return line
+    normalized = STANDALONE_FLAG.sub("", code, count=1).rstrip()
+    return f"{normalized} {separator}{comment}" if separator else normalized
+
+
 def _comment(line: str) -> str:
     return line.strip().removeprefix(";").strip(" =:-").casefold()
 
@@ -103,7 +123,7 @@ def strip_foreign_headers(lines: list[str], *, sliced: bool = False) -> list[str
         if comment.endswith("_START") and comment[:-6] in blocks:
             active_block = comment[:-6]
             continue
-        filtered.append(line)
+        filtered.append(normalize_heater_line(line))
     if active_block:
         raise ValueError(f"Unterminated {active_block} G-code block")
 

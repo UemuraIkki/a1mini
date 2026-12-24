@@ -10,6 +10,7 @@ from a1mini.gcode.processors.direct_gcode import (
     detect_body_modes,
     generate_fullcontrol_wave_vase,
     generate_temp_tower_sample,
+    strip_foreign_headers,
 )
 from a1mini.gcode.processors.flow_pressure import FlowPressureProcessor
 from a1mini.gcode.processors.motion_limits import MotionLimitsProcessor
@@ -116,6 +117,27 @@ def test_direct_gcode_strips_lifecycle_and_centers_mixed_modes():
     assert detect_body_modes(result) == (True, False)
     box = parse_gcode(result)[0].bounding_box
     assert (box.x_min, box.x_max, box.y_min, box.y_max) == (80, 100, 80, 100)
+
+
+def test_sliced_import_drops_bambu_heater_flag_words():
+    lines = [
+        "; HEADER_BLOCK_START",
+        "; HEADER_BLOCK_END",
+        "; CHANGE_LAYER",
+        "G1 Z0.2 F600",
+        ";TYPE:Outer wall",
+        "G1 X10 Y10 E0.5 F1200",
+        "; CHANGE_LAYER",
+        "G1 Z0.4 F600",
+        "M140 S65 ; set bed temperature",
+        "M104 M S220 ; set nozzle temperature",
+        "G1 X10 Y10 E0.5 F1200",
+    ]
+    result = strip_foreign_headers(lines, sliced=True)
+    assert "M104 M S220 ; set nozzle temperature" not in result
+    assert "M104 S220 ; set nozzle temperature" in result
+    assert "M140 S65 ; set bed temperature" in result
+    assert validate_gcode(result).is_valid
 
 
 def test_generators_have_printable_geometry_and_expected_move_types():
