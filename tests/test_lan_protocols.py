@@ -83,6 +83,26 @@ def test_mqtt_merges_delta_and_builds_project_file(monkeypatch):
     }
 
 
+def test_mqtt_set_chamber_light_publishes_ledctrl(monkeypatch):
+    mqtt = BambuMqttClient("127.0.0.1", "FAKE-SERIAL", "mock-code")
+    sent = Mock()
+    monkeypatch.setattr(mqtt, "_publish", sent)
+    mqtt.set_chamber_light(True)
+    mqtt.set_chamber_light(False)
+    payloads = [json.loads(json.dumps(call.args[0]))["system"] for call in sent.call_args_list]
+    assert payloads[0] == {
+        "sequence_id": payloads[0]["sequence_id"],
+        "command": "ledctrl",
+        "led_node": "chamber_light",
+        "led_mode": "on",
+        "led_on_time": 500,
+        "led_off_time": 500,
+        "loop_times": 1,
+        "interval_time": 1000,
+    }
+    assert payloads[1]["led_mode"] == "off"
+
+
 @pytest.mark.parametrize(
     "line",
     [

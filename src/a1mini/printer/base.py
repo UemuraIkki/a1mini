@@ -149,6 +149,9 @@ class PrinterClient(ABC):
     def set_speed_level(self, level: int) -> None: ...
 
     @abstractmethod
+    def set_chamber_light(self, on: bool) -> None: ...
+
+    @abstractmethod
     def send_gcode_line(self, line: str) -> None: ...
 
     def send_gcode_lines(self, lines: Sequence[str]) -> None:

@@ -133,6 +133,10 @@ class SpeedInput(Model):
     speed_level: SpeedLevel
 
 
+class LightInput(Model):
+    on: bool
+
+
 class GCodeInput(Model):
     line: str
 
@@ -575,6 +579,11 @@ def stop(manager: Manager):
 @router.post("/control/speed")
 def set_speed(inputs: SpeedInput, manager: Manager):
     return manager.control("set_speed_level", inputs.speed_level)
+
+
+@router.post("/control/light")
+def set_light(inputs: LightInput, manager: Manager):
+    return manager.control("set_chamber_light", inputs.on)
 
 
 @router.post("/control/temperatures")

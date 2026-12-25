@@ -61,6 +61,10 @@ def test_api_settings_status_jobs_and_control(tmp_path):
         assert client.post("/api/control/speed", json={"speed_level": 1}).json()["speed_label"] == (
             "silent"
         )
+        assert client.post("/api/control/light", json={"on": False}).json()["chamber_light"] is (
+            False
+        )
+        assert client.post("/api/control/light", json={"on": True}).json()["chamber_light"] is True
         assert client.post("/api/control/stop").json()["phase"] == "CANCELLED"
         assert client.get("/api/status").json()["phase"] == "CANCELLED"
 

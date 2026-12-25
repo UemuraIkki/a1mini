@@ -22,6 +22,7 @@ export interface PrinterStatus {
   layer_num: number | null;
   total_layer_num: number | null;
   speed_level: SpeedLevel | null;
+  chamber_light: boolean | null;
   fan_part_percent: number | null;
   nozzle_diameter_mm: number | null;
   nozzle_type: string | null;

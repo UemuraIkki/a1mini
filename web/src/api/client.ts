@@ -42,6 +42,7 @@ export const api = {
   temperatures: (body: { nozzle_c: number } | { bed_c: number }) =>
     request<PrinterStatus>('/control/temperatures', json(body)),
   speed: (speed_level: SpeedLevel) => request<PrinterStatus>('/control/speed', json({ speed_level })),
+  light: (on: boolean) => request<PrinterStatus>('/control/light', json({ on })),
   presets: (signal?: AbortSignal) => request<Preset[]>('/presets', { signal }),
   createPreset: (preset: Preset) => request<Preset>('/presets', json(preset)),
   updatePreset: (preset: Preset) => request<Preset>(`/presets/${encodeURIComponent(preset.id)}`, json(preset, 'PUT')),

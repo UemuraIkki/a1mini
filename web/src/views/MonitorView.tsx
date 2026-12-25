@@ -1,5 +1,5 @@
 import {
-  Camera, CircleStop, FolderClosed, Pause, Play, RefreshCw, RotateCw, Timer,
+  Camera, CircleStop, FolderClosed, Lightbulb, Pause, Play, RefreshCw, RotateCw, Timer,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -709,6 +709,15 @@ export function MonitorView({
                   ))}
                 </select>
               </label>
+              <button
+                className="button"
+                type="button"
+                disabled={controlsDisabled}
+                onClick={() => void control(api.light(!(status?.chamber_light ?? false)))}
+              >
+                <Lightbulb size={15} />
+                Chamber light: {status?.chamber_light ? 'ON' : 'OFF'}
+              </button>
               <div className="motion-actions">
                 <button
                   className="button"

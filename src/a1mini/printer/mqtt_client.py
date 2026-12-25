@@ -353,6 +353,22 @@ class BambuMqttClient:
     def set_speed_level(self, level: int) -> None:
         self._command("print_speed", param=str(SPEED.validate_python(level)))
 
+    def set_chamber_light(self, on: bool) -> None:
+        # The camera light is an LED node driven through the system section;
+        # the timing fields are always present as the protocol requires them.
+        self._publish(
+            self._payload(
+                "system",
+                "ledctrl",
+                led_node="chamber_light",
+                led_mode="on" if on else "off",
+                led_on_time=500,
+                led_off_time=500,
+                loop_times=1,
+                interval_time=1000,
+            )
+        )
+
     def send_gcode_line(self, line: str) -> None:
         self._command("gcode_line", param=validate_inline_gcode(line) + "\n")
 

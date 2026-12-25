@@ -277,6 +277,11 @@ class MockPrinterClient(PrinterClient):
             self._state.speed_level = SPEED.validate_python(level)
             self._state.speed_label = SPEED_LABELS[level]
 
+    def set_chamber_light(self, on: bool) -> None:
+        with self._lock:
+            self._state.chamber_light = on
+            self._state.updated_at = datetime.now(UTC)
+
     def send_gcode_line(self, line: str) -> None:
         command, words = read_command(validate_inline_gcode(line))
         with self._lock:
