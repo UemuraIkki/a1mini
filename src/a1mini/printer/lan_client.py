@@ -37,6 +37,9 @@ class LanPrinterClient(PrinterClient):
             return PrinterStatus(mode="lan", ams_enabled=self._settings.ams_enabled)
         return self._mqtt.get_status()
 
+    def set_chamber_light(self, on: bool) -> None:
+        self._configured_mqtt().set_chamber_light(on)
+
     def test_connection(self) -> ConnectionDiagnostics:
         return diagnose_connection(
             self._settings.host,

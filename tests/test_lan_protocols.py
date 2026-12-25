@@ -7,10 +7,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from a1mini.config import Settings
 from a1mini.models import CalibrationConfig
 from a1mini.printer.base import validate_inline_gcode
 from a1mini.printer.camera_client import BambuCameraClient
 from a1mini.printer.ftps_client import ImplicitFTP_TLS, parse_list_line
+from a1mini.printer.lan_client import LanPrinterClient
 from a1mini.printer.mqtt_client import BambuMqttClient
 
 
@@ -101,6 +103,22 @@ def test_mqtt_set_chamber_light_publishes_ledctrl(monkeypatch):
         "interval_time": 1000,
     }
     assert payloads[1]["led_mode"] == "off"
+
+
+def test_lan_client_implements_the_client_protocol_and_controls_light(monkeypatch):
+    settings = Settings(
+        _env_file=None, mode="lan", host="127.0.0.1", serial="FAKE-SERIAL", access_code="mock-code"
+    )
+    client = LanPrinterClient(settings)
+    sent = Mock()
+    monkeypatch.setattr(client._mqtt, "_publish", sent)
+    client.set_chamber_light(False)
+    payload = json.loads(json.dumps(sent.call_args.args[0]))["system"]
+    assert (payload["command"], payload["led_node"], payload["led_mode"]) == (
+        "ledctrl",
+        "chamber_light",
+        "off",
+    )
 
 
 @pytest.mark.parametrize(
